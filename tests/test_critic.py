@@ -93,3 +93,41 @@ def test_missing_key(monkeypatch):
 def test_quoted_env_key_is_stripped(monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", f'"{KEY}"\n')
     assert critic.api_key() == KEY
+
+
+def _compare_client(answers):
+    """answers: winners the model returns for the AB call then the BA call."""
+    it = iter(answers)
+
+    def handler(req):
+        body = json.loads(req.content)
+        assert body["response_format"]["json_schema"]["name"] == "compare"
+        assert len([p for p in body["messages"][1]["content"] if p["type"] == "image_url"]) == 2
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {"message": {"content": json.dumps({"winner": next(it), "reason": "x"})}}
+                ],
+                "usage": {"cost": 0.001},
+            },
+        )
+
+    return client(handler)
+
+
+def test_compare_consistent_winner(png):
+    # AB call says A, swapped BA call says B (= the same first image) -> A wins
+    out = critic.compare(png, png, "x", client=_compare_client(["A", "B"]), key=KEY)
+    assert out["winner"] == "A" and out["cost_usd"] == pytest.approx(0.002)
+
+
+def test_compare_position_bias_is_a_tie(png):
+    # the model always picks whatever is shown first -> no real preference
+    out = critic.compare(png, png, "x", client=_compare_client(["A", "A"]), key=KEY)
+    assert out["winner"] == "tie"
+
+
+def test_blockout_rubric_exists():
+    assert "COMPOSITION only" in critic.KIND_RULES["blockout"]
+    assert "blockout" not in critic.KIND_RULES["auto"].lower()

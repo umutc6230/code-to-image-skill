@@ -4,6 +4,7 @@
 The model that WRITES the code can be text-only: render -> critic.py -> feed the JSON back.
 
 Usage:
+    python critic.py a.png --request "..." --compare b.png --kind blockout   # which is better?
     python critic.py out.png --request "night Bosphorus, bridge, ferry" [--code scene.html]
                      [--kind scene|icon|diagram|chart|auto] [--model google/gemini-3.6-flash]
 
@@ -53,6 +54,15 @@ KIND_RULES = {
     ),
 }
 KIND_RULES["auto"] = " / ".join(KIND_RULES.values())
+KIND_RULES["blockout"] = (
+    "BLOCKOUT (flat shapes only, no detail expected - do NOT ask for texture, shading or "
+    "detail). Judge COMPOSITION only: (1) the bottom 20-30% holds a framing foreground element; "
+    "(2) no ruler-straight horizontal line crosses the frame (shores/hill bases wiggle, have a "
+    "cove); (3) peaks/ridges differ in height, spacing and slope; (4) objects sit in staggered "
+    "clusters at different depths, never one row; (5) focal point on a third, light source in "
+    "a gap, not on a summit; (6) clear value bands: light far, darker near; (7) every requested "
+    "element is present with a sensible size."
+)
 
 SCHEMA = {
     "type": "object",
@@ -191,6 +201,14 @@ def critique(
         "provider": {"require_parameters": True, "data_collection": "deny"},
         "usage": {"include": True},
     }
+    result, cost = _post(body, key, client)
+    result["model"] = model
+    result["cost_usd"] = cost
+    return result
+
+
+def _post(body: dict, key: str, client: httpx.Client | None) -> tuple[dict, float | None]:
+    """POST to OpenRouter, return (parsed JSON content, usage cost). Errors -> CriticError."""
     headers = {
         "Authorization": f"Bearer {key}",
         "HTTP-Referer": "https://github.com/umutc6230/code-to-image-skill",
@@ -221,9 +239,70 @@ def critique(
         if start < 0 or end <= start:
             raise CriticError("Elestirmen gecerli JSON dondurmedi.") from None
         result = json.loads(content[start : end + 1])
-    result["model"] = model
-    result["cost_usd"] = (data.get("usage") or {}).get("cost")
-    return result
+    return result, (data.get("usage") or {}).get("cost")
+
+
+COMPARE_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["winner", "reason"],
+    "properties": {
+        "winner": {"type": "string", "enum": ["A", "B"]},
+        "reason": {"type": "string", "description": "one sentence: the decisive difference"},
+    },
+}
+
+
+def compare(
+    png_a: Path,
+    png_b: Path,
+    request: str,
+    kind: str = "auto",
+    model: str | None = None,
+    client: httpx.Client | None = None,
+    key: str | None = None,
+) -> dict:
+    """Pairwise judgement (more stable than two absolute scores). Asks twice with the images
+    swapped to cancel position bias; returns {"winner": "A"|"B"|"tie", "reasons", "cost_usd"}."""
+    key = key or api_key()
+    model = model or os.environ.get("C2I_CRITIC_MODEL") or DEFAULT_MODEL
+    system = (
+        "You are a strict art director comparing two images drawn with code for the same request. "
+        f"Criteria: {KIND_RULES[kind]}\nPick the image that better fulfils the request and the "
+        "criteria. Ignore which one is shown first."
+    )
+    votes, reasons, cost = [], [], 0.0
+    for first, second, label in ((png_a, png_b, "AB"), (png_b, png_a, "BA")):
+        body = {
+            "model": model,
+            "temperature": 0,
+            "max_tokens": 2000,
+            "messages": [
+                {"role": "system", "content": system},
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": f"Request: {request}\nImage A:"},
+                        {"type": "image_url", "image_url": {"url": _image_data_url(first)}},
+                        {"type": "text", "text": "Image B:"},
+                        {"type": "image_url", "image_url": {"url": _image_data_url(second)}},
+                    ],
+                },
+            ],
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {"name": "compare", "strict": True, "schema": COMPARE_SCHEMA},
+            },
+            "provider": {"require_parameters": True, "data_collection": "deny"},
+            "usage": {"include": True},
+        }
+        res, c = _post(body, key, client)
+        cost += c or 0
+        w = res["winner"] if label == "AB" else {"A": "B", "B": "A"}[res["winner"]]
+        votes.append(w)
+        reasons.append(res.get("reason", ""))
+    winner = votes[0] if votes[0] == votes[1] else "tie"
+    return {"winner": winner, "reasons": reasons, "cost_usd": cost, "model": model}
 
 
 def main() -> None:
@@ -235,11 +314,21 @@ def main() -> None:
     ap.add_argument("--code", type=Path, help="source file, sent with line numbers")
     ap.add_argument("--kind", default="auto", choices=sorted(KIND_RULES))
     ap.add_argument("--model", help=f"OpenRouter vision model (default {DEFAULT_MODEL})")
+    ap.add_argument("--compare", type=Path, help="second PNG: pairwise A/B verdict instead")
     args = ap.parse_args()
     if not args.png.exists():
         sys.exit(f"PNG bulunamadi: {args.png}")
     code = args.code.read_text(encoding="utf-8") if args.code else None
     try:
+        if args.compare:
+            print(
+                json.dumps(
+                    compare(args.png, args.compare, args.request, args.kind, args.model),
+                    indent=2,
+                    ensure_ascii=False,
+                )
+            )
+            return
         result = critique(args.png, args.request, code, args.kind, args.model)
     except CriticError as exc:
         print(f"[CRITIC] {exc}", file=sys.stderr)

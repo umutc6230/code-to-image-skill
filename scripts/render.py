@@ -179,6 +179,31 @@ def icon_contrast_lint(png: Path) -> list[str]:
     ]
 
 
+def scene_foreground_lint(png: Path) -> list[str]:
+    """A scene whose bottom ~22% is a near-flat fill reads as unfinished (no foreground framing).
+
+    Calibrated on good/bad renders: real foregrounds (even dark or painted ones) have a luminance
+    std >= ~7/255; empty ones (flat fill, unpainted page) are below 4. Subtler composition problems
+    (rows of objects, repeated peaks) are NOT detectable from pixels - the vision critic judges them.
+    """
+    try:
+        from PIL import Image, ImageFilter, ImageStat
+    except ImportError:
+        return []
+    im = Image.open(png).convert("L")
+    w, h = im.size
+    fg = im.crop((0, int(h * 0.78), w, h)).resize((200, 44))
+    std = ImageStat.Stat(fg).stddev[0]
+    edges = ImageStat.Stat(fg.filter(ImageFilter.FIND_EDGES)).mean[0]
+    if std < 4 and edges < 2:
+        return [
+            "EMPTY_FOREGROUND: the bottom 22% of the scene is a flat, empty fill. Frame the view "
+            "with a foreground element (snow bank, rocks, reeds, a tree trunk from a corner, a "
+            "curving shoreline) - see drawing-techniques.md rule 0b.1."
+        ]
+    return []
+
+
 def render_svg(src: Path, out: Path, width: int, height: int) -> None:
     # Browser first: it runs the icon lint and keeps the background transparent.
     try:
@@ -248,8 +273,16 @@ def render_html(
             print(
                 f"[LINT] {len(warnings)} issue(s): fix them in code and re-render.", file=sys.stderr
             )
+        scene = not icon and page.evaluate(
+            "() => { const c = document.querySelector('canvas'); if (!c) return false;"
+            " const r = c.getBoundingClientRect();"
+            " return r.width * r.height >= innerWidth * innerHeight * 0.9; }"
+        )
         page.screenshot(path=str(out), full_page=full_page, omit_background=icon)
         browser.close()
+    if scene:  # full-canvas illustration: also check the foreground
+        for w in scene_foreground_lint(out):
+            print(f"[LINT] {w}", file=sys.stderr)
 
 
 def render_cli(cmd: list[str], tool: str) -> None:

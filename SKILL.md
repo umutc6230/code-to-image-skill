@@ -21,8 +21,9 @@ You do not call an image API and there is no library of finished objects. Every 
 ## 2. Workflow
 
 1. **Plan** (comment block at the top of the file): canvas size, horizon/waterline `WL`, light direction, layers back -> front with their Y ranges, focal point, object scales, and the composition checklist. Follow `drawing-techniques.md` sections 0 and **0b (composition rules - framed foreground, no straight horizontal lines, varied peaks, objects in staggered clusters, light between peaks)**.
-2. **Draw** every element yourself, back to front, with the techniques in `references/drawing-techniques.md` (jagged ridges, mirrored reflections, 3-pass foliage, contact shadows, glows...). Keep a `groundAt(x)` for each ground layer and stand objects on it.
-3. **Style** (optional, last lines) with the effects-only kit `scripts/canvas_kit.js`:
+2. **Variants (recommended, especially for small/medium models):** results vary a lot from attempt to attempt, so make 2-3 complete versions with clearly different compositions and keep the best one, judged pairwise (`python critic.py a.png --request "..." --compare b.png`), then polish only the winner. Measured: +0.5 to +1 point on average. (A flat-shape blockout stage before detail was also tested and did not help - the errors happen while drawing detail - so it is optional.)
+3. **Draw** every element yourself, back to front, with the techniques in `references/drawing-techniques.md` (jagged ridges, mirrored reflections, 3-pass foliage, contact shadows, glows...). Keep a `groundAt(x)` for each ground layer and stand objects on it.
+4. **Style** (optional, last lines) with the effects-only kit `scripts/canvas_kit.js`:
    ```html
    <script src="file:///<skill-dir>/scripts/canvas_kit.js"></script>
    <script>
@@ -33,12 +34,12 @@ You do not call an image API and there is no library of finished objects. Every 
    kit.finish('cinematic');                       // flat | painted | cinematic | pixel
    </script>
    ```
-4. **Render** (always, never stop at raw code):
+5. **Render** (always, never stop at raw code):
    ```bash
    python <skill-dir>/scripts/render.py scene.html --width 800 --height 600 --no-full-page
    python <skill-dir>/scripts/render.py icon.svg --width 512 --height 512
    ```
-5. **Check and polish** (section 4) until the quality gate passes, max 3-4 rounds.
+6. **Check and polish** (section 4) until the quality gate passes, max 3-4 rounds.
 
 ## 3. Art style: map the user's words
 
@@ -53,7 +54,7 @@ No style given: scenes `cinematic`, icons `clay`. The finish only changes the lo
 
 ## 4. Check and polish (Quality Gate >= 8/10)
 
-`render.py` renders at 2x, aborts on JS errors and prints `[LINT]` lines: `EMPTY_REGION` / `HOLES` (unpainted canvas, gaps between layers), `CLIPPED` / `MOTIF_TOO_SMALL` / `OFF_CENTER` / `TRANSLUCENT_OVERLAP` / `LOW_CONTRAST` (icons, with the exact `translate(...)`/scale to apply), `OVERFLOW_CANVAS`, and `[KIT] ...` for bad effect arguments (with your line number). **Any `[LINT]` or JS error = not done.**
+`render.py` renders at 2x, aborts on JS errors and prints `[LINT]` lines: `EMPTY_REGION` / `HOLES` (unpainted canvas, gaps between layers), `CLIPPED` / `MOTIF_TOO_SMALL` / `OFF_CENTER` / `TRANSLUCENT_OVERLAP` / `LOW_CONTRAST` (icons, with the exact `translate(...)`/scale to apply), `OVERFLOW_CANVAS`, `EMPTY_FOREGROUND` (scene with an empty bottom band), and `[KIT] ...` for bad effect arguments (with your line number). **Any `[LINT]` or JS error = not done.**
 
 Then judge the picture:
 - **You can see images:** open the PNG and compare it with the request and the self-check list in `drawing-techniques.md` section 12 (grounding, reflections, light direction, depth, crude shapes, missing elements). Be as harsh as an art director.
