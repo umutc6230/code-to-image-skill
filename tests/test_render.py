@@ -130,3 +130,45 @@ def test_good_icon_is_clean(tmp_path):
     )
     code, out, _ = render(tmp_path, "ok.svg", svg, 512, 512)
     assert code == 0 and "[LINT]" not in out, out
+
+
+def test_kit_messages_point_at_the_calling_line(tmp_path):
+    js = "kit.skyGradient([[0,'#000'],[1,'#335']],WL);\nkit.water(W,'#123','#000');"
+    _, out, _ = render(tmp_path, "line.html", scene(js))
+    assert "[KIT] water: wl=400" in out and "(at line.html:" in out, out
+
+
+def test_palette_preset_and_new_elements_render_clean(tmp_path):
+    js = (
+        "const p=kit.preset('dusk',WL);"
+        "kit.mountains(-20,420,WL,3,60,120,p.far,p.snow);"
+        "kit.cabin(300,WL,40,26);"
+        "kit.water(WL,p.water[0],p.water[1]);"
+        "kit.birds(4);kit.dunes(WL+20,2);"
+    )
+    code, out, _ = render(tmp_path, "preset.html", scene(js))
+    assert code == 0 and "[LINT]" not in out, out
+
+
+def test_unknown_palette_lists_valid_names(tmp_path):
+    _, out, _ = render(tmp_path, "pal.html", scene("kit.preset('neon',WL);"))
+    assert 'unknown palette "neon"' in out and "dusk" in out, out
+
+
+def test_gap_between_layers_is_reported(tmp_path):
+    js = (
+        "kit.skyGradient([[0,'#000'],[1,'#335']],150);"
+        "kit.hills([[0,150],[200,195],[400,150]],'#111',H);"
+    )
+    _, out, _ = render(tmp_path, "gap.html", scene(js))
+    assert "HOLES" in out, out
+
+
+def test_clipped_icon_and_actionable_offsets(tmp_path):
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">'
+        '<rect width="512" height="512" rx="112" fill="#2563EB"/>'
+        '<rect x="300" y="300" width="260" height="260" fill="#FFFFFF"/></svg>'
+    )
+    _, out, _ = render(tmp_path, "clip.svg", svg, 512, 512)
+    assert "CLIPPED" in out and "translate(-174 -174)" in out, out

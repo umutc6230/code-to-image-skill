@@ -1,6 +1,21 @@
 # Icons, Logos & Badges (`references/icons.md`)
 
-Use **pure self-contained SVG** (`viewBox="0 0 512 512"`, `width="512" height="512"`).
+Use **pure self-contained SVG** (`viewBox="0 0 512 512"`, `width="512" height="512"`). Colours: pick a tile from `references/palettes.md`.
+
+## Start from a proven glyph (do not hand-draw common objects)
+
+For everyday objects (pencil, notebook, bell, gear, cloud, chat, camera, heart, map pin...) fetch an open-source glyph and style it, instead of hand-drawing a wobbly one:
+
+```bash
+python <skill-dir>/scripts/icons.py search cloud-sun --prefix ph         # ph | tabler | lucide
+python <skill-dir>/scripts/icons.py get ph:cloud-sun-fill --size 380 --color "#FFFFFF"
+python <skill-dir>/scripts/icons.py get ph:pencil-simple-fill --size 200 --cx 330 --cy 330 --color "#FBBF24"
+```
+
+- **App-icon main motif = a FILLED glyph** (`ph:*-fill`, `tabler:*-filled`): solid silhouettes read at 32px. Outline glyphs (`lucide:*`, plain `tabler:*`) are for small UI icons; if you must use one, `--stroke-width 2.2-2.6`.
+- `get` prints a `<g transform=...>` snippet; `--cx/--cy` are the glyph's **centre** (default 256,256). Paste it after the tile `<rect>`.
+- Glyphs carry ~8% inner padding: `--size 380` gives a ~65% wide motif. Two glyphs (e.g. note + pencil): main one `--size 340`, accent `--size 180-220` offset toward a corner, both inside 50..462.
+- Make it yours: own tile gradient (`references/palettes.md`), one `<feDropShadow>` on the motif group, one accent colour. Keep the `<!-- ph:... (MIT) -->` licence comment.
 
 ## Rules
 - Build on a geometric grid with optical centering (visually centered, not just bounding-box centered).

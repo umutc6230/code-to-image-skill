@@ -50,8 +50,24 @@ LINT_JS = """(icon) => {
                     `Check waterline/ground/size arguments (Y values must be < ${H}, X values < ${W}).`);
             }
         };
+        const before = out.length;
         band(rowEmpty, W, H, 'y');
         band(colEmpty, H, W, 'x');
+        // Smaller holes (gaps between layers) that are not whole empty rows/columns
+        if (out.length === before) {
+            let holes = 0, x1 = W, y1 = H, x2 = -1, y2 = -1;
+            for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+                if (data[(y * W + x) * 4 + 3] === 0) {
+                    holes++;
+                    if (x < x1) x1 = x; if (x > x2) x2 = x; if (y < y1) y1 = y; if (y > y2) y2 = y;
+                }
+            }
+            if (holes / (W * H) > 0.002) {
+                out.push(`HOLES: ${(100 * holes / (W * H)).toFixed(1)}% of the canvas is unpainted ` +
+                    `inside x=${x1}..${x2}, y=${y1}..${y2} (gaps between layers show the page ` +
+                    `background). Extend the layer above/below to cover that box.`);
+            }
+        }
     }
 
     const svg = document.querySelector('svg');
@@ -85,16 +101,26 @@ LINT_JS = """(icon) => {
     if (!shapes.length) return out;
     const x1 = Math.min(...shapes.map((b) => b.r.left)), x2 = Math.max(...shapes.map((b) => b.r.right));
     const y1 = Math.min(...shapes.map((b) => b.r.top)), y2 = Math.max(...shapes.map((b) => b.r.bottom));
+    const k = vb.width / sr.width;  // screen px -> viewBox units, so the advice is copy-pasteable
+    const u = (v) => Math.round(v * k);
+    const box = `x=${u(x1 - sr.left)}..${u(x2 - sr.left)}, y=${u(y1 - sr.top)}..${u(y2 - sr.top)}`;
+    const over = Math.max(sr.left - x1, x2 - sr.right, sr.top - y1, y2 - sr.bottom);
+    if (over > 2) {
+        out.push(`CLIPPED: the motif (${box}) runs ${u(over)} units past the icon edge and is cut off. ` +
+            `Keep everything inside ${Math.round(vb.width * 0.1)}..${Math.round(vb.width * 0.9)}.`);
+    }
     const wP = (x2 - x1) / sr.width, hP = (y2 - y1) / sr.height;
     if (Math.max(wP, hP) < 0.55) {
-        out.push(`MOTIF_TOO_SMALL: the motif spans only ${pct(wP)}% x ${pct(hP)}% of the icon; ` +
-            `scale it to 60-80% of the width so it still reads at 32px.`);
+        const f = (0.68 / Math.max(wP, hP)).toFixed(2);
+        out.push(`MOTIF_TOO_SMALL: the motif (${box}) spans only ${pct(wP)}% x ${pct(hP)}% of the icon; ` +
+            `scale it by about x${f} around its centre (target 60-80%) so it reads at 32px.`);
     }
     const dx = ((x1 + x2) / 2 - (sr.left + sr.width / 2)) / sr.width;
     const dy = ((y1 + y2) / 2 - (sr.top + sr.height / 2)) / sr.height;
     if (Math.abs(dx) > 0.12 || Math.abs(dy) > 0.12) {
-        out.push(`OFF_CENTER: motif centre is ${pct(dx)}% right / ${pct(dy)}% down of the icon centre ` +
-            `(keep within +-8%); move or translate the whole motif.`);
+        out.push(`OFF_CENTER: motif (${box}) centre is ${pct(dx)}% right / ${pct(dy)}% down of the icon ` +
+            `centre. Shift the WHOLE motif by translate(${-u(dx * sr.width)} ${-u(dy * sr.height)}) ` +
+            `(wrap it in <g transform="translate(...)">).`);
     }
     const translucent = shapes.filter((b) => {
         const cs = getComputedStyle(b.e);
@@ -137,7 +163,10 @@ def icon_contrast_lint(png: Path) -> list[str]:
     box = (int(w * 0.45), y0, int(w * 0.55), y0 + int(h * 0.025))
     bg = im.crop(box).convert("RGB").resize((1, 1), Image.BOX).getpixel((0, 0))
     centre = im.crop((int(w * 0.3), int(h * 0.3), int(w * 0.7), int(h * 0.7))).convert("RGB")
-    fg = max(centre.resize((32, 32), Image.BOX).quantize(8).convert("RGB").getcolors(4096))[1]
+    colours = centre.resize((32, 32), Image.BOX).quantize(8).convert("RGB").getcolors(4096)
+    # Most common colour that is NOT the tile itself (thin-stroke icons leave lots of tile visible).
+    motif = [(n, c) for n, c in colours if sum((a - b) ** 2 for a, b in zip(c, bg)) ** 0.5 > 12]
+    fg = max(motif)[1] if motif else bg
     lo, hi = sorted([_luminance(bg), _luminance(fg)])
     ratio = (hi + 0.05) / (lo + 0.05)
     if ratio >= 1.3:
