@@ -7,6 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 from PIL import Image
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
@@ -41,57 +42,6 @@ def scene(js: str) -> str:
         "const ctx=c.getContext('2d'),W=400,H=300,WL=210;"
         f"const kit=createCanvasKit(ctx,W,H,7);{js}</script></body></html>"
     )
-
-
-GOOD_SCENE = (
-    "kit.skyGradient([[0,'#000'],[1,'#335']],WL);"
-    "kit.hills([[0,150],[120,140],[200,WL]],'#111',WL);"
-    "kit.tower(60,150,20,50);"
-    "kit.suspensionBridge(180,400,WL-40,WL);"
-    "kit.water(WL,'#123','#000');"
-    "kit.reflectionColumn(60,WL,20,60,'rgba(250,200,50,0.4)');"
-    "kit.boat(260,WL+30,0.6);"
-)
-
-
-def test_good_scene_is_clean(tmp_path):
-    code, out, png = render(tmp_path, "good.html", scene(GOOD_SCENE))
-    assert code == 0, out
-    assert "[LINT]" not in out, out
-    assert png.exists()
-
-
-def test_every_bad_call_is_reported_in_one_render(tmp_path):
-    js = (
-        "kit.skyGradient([[0,'#000'],[1,'#335']],WL);"
-        "kit.water(W,'#123','#000');"
-        "kit.waterReflections(W,40);"
-        "kit.mistBand(H,3);"
-        "kit.water(WL,'#123','#000',200,'100,150,200');"  # triplet colour is accepted
-    )
-    code, out, _ = render(tmp_path, "w.html", scene(js))
-    assert code == 0, out
-    for fn in ("[KIT] water: wl=400", "[KIT] waterReflections: wl=400", "[KIT] mistBand: wl=300"):
-        assert fn in out, out
-    assert "EMPTY_REGION" not in out, out  # the valid water() call still painted
-
-
-def test_unpainted_band_is_reported(tmp_path):
-    code, out, _ = render(tmp_path, "e.html", scene("kit.skyGradient([[0,'#000'],[1,'#335']],WL);"))
-    assert code == 0
-    assert "EMPTY_REGION" in out and "y=210" in out
-
-
-def test_floating_tower_and_low_deck_warn(tmp_path):
-    js = (
-        "kit.skyGradient([[0,'#000'],[1,'#335']],H);"
-        "kit.hills([[0,160],[200,170],[400,170]],'#111',H);"
-        "kit.tower(100,120,20,40);"
-        "kit.suspensionBridge(150,390,WL-10,WL);"
-    )
-    _, out, _ = render(tmp_path, "f.html", scene(js))
-    assert "[KIT] tower: base y=120 floats" in out
-    assert "[KIT] suspensionBridge: deck is only 10px" in out
 
 
 def test_bad_icon_lint_and_transparent_corners(tmp_path):
@@ -132,38 +82,6 @@ def test_good_icon_is_clean(tmp_path):
     assert code == 0 and "[LINT]" not in out, out
 
 
-def test_kit_messages_point_at_the_calling_line(tmp_path):
-    js = "kit.skyGradient([[0,'#000'],[1,'#335']],WL);\nkit.water(W,'#123','#000');"
-    _, out, _ = render(tmp_path, "line.html", scene(js))
-    assert "[KIT] water: wl=400" in out and "(at line.html:" in out, out
-
-
-def test_palette_preset_and_new_elements_render_clean(tmp_path):
-    js = (
-        "const p=kit.preset('dusk',WL);"
-        "kit.mountains(-20,420,WL,3,60,120,p.far,p.snow);"
-        "kit.cabin(300,WL,40,26);"
-        "kit.water(WL,p.water[0],p.water[1]);"
-        "kit.birds(4);kit.dunes(WL+20,2);"
-    )
-    code, out, _ = render(tmp_path, "preset.html", scene(js))
-    assert code == 0 and "[LINT]" not in out, out
-
-
-def test_unknown_palette_lists_valid_names(tmp_path):
-    _, out, _ = render(tmp_path, "pal.html", scene("kit.preset('neon',WL);"))
-    assert 'unknown palette "neon"' in out and "dusk" in out, out
-
-
-def test_gap_between_layers_is_reported(tmp_path):
-    js = (
-        "kit.skyGradient([[0,'#000'],[1,'#335']],150);"
-        "kit.hills([[0,150],[200,195],[400,150]],'#111',H);"
-    )
-    _, out, _ = render(tmp_path, "gap.html", scene(js))
-    assert "HOLES" in out, out
-
-
 def test_clipped_icon_and_actionable_offsets(tmp_path):
     svg = (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">'
@@ -172,3 +90,86 @@ def test_clipped_icon_and_actionable_offsets(tmp_path):
     )
     _, out, _ = render(tmp_path, "clip.svg", svg, 512, 512)
     assert "CLIPPED" in out and "translate(-174 -174)" in out, out
+
+
+def test_icon_style_defs_render_clean(tmp_path):
+    import re
+
+    md = (SCRIPTS.parent / "references" / "icon-styles.md").read_text(encoding="utf-8")
+    defs = dict(re.findall(r"## (\w+)\n.*?```svg\n(.*?)```", md, re.S))
+    assert set(defs) == {"flat", "clay", "glossy", "glass", "longShadow"}
+    for name, d in defs.items():
+        svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">'
+            f'{d}<rect width="512" height="512" rx="112" fill="#5B21B6"/>'
+            f'<g filter="url(#{name})"><circle cx="256" cy="256" r="150" fill="#FFF"/></g></svg>'
+        )
+        code, out, _ = render(tmp_path, f"is_{name}.svg", svg, 512, 512)
+        assert code == 0 and "[LINT]" not in out, (name, out)
+
+
+# A scene drawn with plain canvas calls (the model's own code) - the kit only adds effects.
+OWN = (
+    "const sky=ctx.createLinearGradient(0,0,0,WL);sky.addColorStop(0,'#1B1740');"
+    "sky.addColorStop(1,'#F9A66C');ctx.fillStyle=sky;ctx.fillRect(0,0,W,WL);"
+    "ctx.fillStyle='#3E2F63';ctx.beginPath();ctx.moveTo(0,WL);ctx.lineTo(0,150);"
+    "ctx.lineTo(120,90);ctx.lineTo(220,160);ctx.lineTo(320,110);ctx.lineTo(400,170);"
+    "ctx.lineTo(400,WL);ctx.fill();"
+    "const sea=ctx.createLinearGradient(0,WL,0,H);sea.addColorStop(0,'#5A3A6E');"
+    "sea.addColorStop(1,'#120C24');ctx.fillStyle=sea;ctx.fillRect(0,WL,W,H-WL);"
+)
+
+
+def test_kit_has_no_ready_made_objects(tmp_path):
+    js = (
+        "const banned=['mountains','boat','palm','preset','tower','hills','water','tree','village',"
+        "'lighthouse','sailboat','cabin','tent','citySkyline','suspensionBridge','sun','crescentMoon'];"
+        "const found=banned.filter(n=>typeof kit[n]==='function');"
+        "if(found.length) throw new Error('ready-made objects in kit: '+found.join(','));" + OWN
+    )
+    code, out, _ = render(tmp_path, "noprefab.html", scene(js))
+    assert code == 0 and "[LINT]" not in out, out
+
+
+@pytest.mark.parametrize("style", ["flat", "painted", "cinematic", "pixel"])
+def test_effects_on_own_drawing_render_clean(tmp_path, style):
+    js = OWN + f"kit.haze(100,WL,'200,180,230',0.3);kit.godRays(300,120);kit.finish('{style}');"
+    code, out, png = render(tmp_path, f"fx_{style}.html", scene(js))
+    assert code == 0 and "[LINT]" not in out, out
+    if style == "pixel":  # 5px blocks: neighbours inside a block are identical
+        im = Image.open(png).convert("RGB")
+        assert im.getpixel((20, 20)) == im.getpixel((24, 24))
+
+
+def test_bad_effect_arguments_all_reported_with_line(tmp_path):
+    js = OWN + "kit.haze(W,H*2,'1,2,3');\nkit.godRays(W*5,50);\nkit.finish('neon');"
+    code, out, _ = render(tmp_path, "badfx.html", scene(js))
+    assert code == 0, out
+    for msg in ("[KIT] haze: y1=400", "[KIT] godRays: x=2000", 'unknown style "neon"'):
+        assert msg in out, out
+    assert "(at badfx.html:" in out, out
+
+
+def test_unknown_finish_option_and_non_string_colour(tmp_path):
+    js = (
+        OWN
+        + "kit.haze(100,WL,ctx.createLinearGradient(0,0,0,1));kit.finish('cinematic',{intensity:1});"
+    )
+    code, out, _ = render(tmp_path, "opts.html", scene(js))
+    assert code == 0, out
+    assert "[KIT] haze: colour" in out and 'finish: unknown option "intensity"' in out, out
+
+
+def test_unpainted_band_is_reported(tmp_path):
+    js = "ctx.fillStyle='#335';ctx.fillRect(0,0,W,WL);"
+    _, out, _ = render(tmp_path, "band.html", scene(js))
+    assert "EMPTY_REGION" in out and "y=210" in out, out
+
+
+def test_gap_between_layers_is_reported(tmp_path):
+    js = (
+        "ctx.fillStyle='#335';ctx.fillRect(0,0,W,150);ctx.fillStyle='#111';ctx.beginPath();"
+        "ctx.moveTo(0,H);ctx.lineTo(0,150);ctx.lineTo(200,195);ctx.lineTo(400,150);ctx.lineTo(400,H);ctx.fill();"
+    )
+    _, out, _ = render(tmp_path, "gap.html", scene(js))
+    assert "HOLES" in out, out
