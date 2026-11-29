@@ -187,3 +187,15 @@ def test_empty_foreground_is_reported_and_framed_one_is_not(tmp_path):
     )
     _, out, _ = render(tmp_path, "fg_framed.html", scene(framed))
     assert "EMPTY_FOREGROUND" not in out, out
+
+
+def test_hollow_light_icon_on_gradient_is_readable(tmp_path):
+    svg = """<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+    <defs><linearGradient id="tile" x2="0.85" y2="1"><stop stop-color="#7451c7"/>
+    <stop offset="1" stop-color="#39256f"/></linearGradient></defs>
+    <rect width="512" height="512" rx="112" fill="url(#tile)"/>
+    <path d="M132 330V248a124 124 0 0 1 248 0v82" fill="none" stroke="#fff4d8" stroke-width="52"/>
+    </svg>"""
+    code, out, _ = render(tmp_path, "hollow.svg", svg, 512, 512)
+    assert code == 0
+    assert "LOW_CONTRAST" not in out
