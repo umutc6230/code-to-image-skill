@@ -1,78 +1,107 @@
 ---
 name: code-to-image
-description: Create structured images (illustrations, icons, diagrams, charts, UI mockups, generative art) by writing code (SVG, HTML/CSS, Canvas, matplotlib), rendering it, and visually checking the result. Do not use for photorealistic images or real photo generation.
+description: Create high-craft structured images purely by writing code (HTML+Canvas with canvas_kit.js, SVG, HTML/CSS, Three.js, matplotlib), rendering at 2x Retina, and visually inspecting with an 8/10 aesthetic quality gate. Designed so text-only / low-tier models can generate crisp visuals without any external image-generation API.
 ---
 
-# Code-to-Image
+# Code-to-Image (Pure Code)
 
-You do not generate pixels. You write code that describes the image, render it with a tool, look at the result, and fix it. Treat every image as compiled code.
+You do not call an image-generation API. You write high-craft code that describes the image, render it at 2x Retina, inspect it visually, and polish until it looks editorial-grade (never clip-art).
 
 ## 1. Pick the format by subject
 
-| Subject | Format |
+| Subject | Format & Module |
 |---|---|
-| Icon, logo, flat illustration, badge | SVG |
-| UI screen, card, landing section, poster with text | HTML + CSS |
-| Animation, particles, generative / algorithmic art | Canvas or p5.js |
+| Rich illustration, landscape, atmospheric scene, generative art | **HTML + `<canvas>` + `scripts/canvas_kit.js`** (30-50 lines, zero clip-art artifacts) |
+| Architecture, flowchart, sequence, system diagram | **HTML + inline SVG** -> follow `references/diagrams.md` |
+| Infographic, timeline, comparison, poster, social card | **HTML + CSS Grid/Flexbox** -> follow `references/infographics.md` |
+| Data chart, KPI dashboard, benchmark plot | **HTML + SVG/Canvas** or **matplotlib** -> follow `references/charts.md` |
+| Crisp icon, logo, badge, app mark | **Pure SVG (`<defs>`)** -> follow `references/icons.md` |
 | 3D scene | Three.js |
-| Data chart | matplotlib / Plotly / D3 |
-| Flowchart, architecture, sequence diagram | Mermaid or Graphviz (DOT) |
 | Pixel manipulation of an existing image | Python PIL / OpenCV |
 
-If the user named a format, use it. Otherwise pick the simplest one that fits.
+## 2. Use `scripts/canvas_kit.js` for Canvas scenes
 
-## 2. Plan before writing code
+To prevent common LLM drawing mistakes (black moon disks, floating bridge piers, hard circle clouds, `max_tokens` truncation), include `<script src="file:///.../scripts/canvas_kit.js"></script>` (or copy its needed helpers inline) and call:
+- `const kit = createCanvasKit(ctx, W, H, seed);`
+- `kit.skyGradient([[0,'#090D1F'], ...], WL)`
+- `kit.stars(120, WL * 0.75)`
+- `kit.crescentMoon(cx, cy, r)` (uses offscreen `destination-out` — zero dark disk artifact)
+- `kit.softCloud(cx, cy, rx, ry, rgba)` (soft feathered clouds, never hard circles)
+- `kit.hills([[x,y], ...], fill, WL)` (anchored to `WL` so nothing floats)
+- `kit.water(WL, topCol, botCol, glowX, glowCol)` + `kit.waterReflections(WL, 150)` + `kit.reflectionColumn(cx, WL, w, h, rgb)`
+- `kit.mistBand(WL, 6)` + `kit.glowRect(x, y, w, h, col, blur)`
+- `kit.suspensionBridge(x1, x2, deckY, WL)` (anchored double-tower suspension bridge with catenary cables & lights)
+- `kit.citySkyline(x1, x2, baseY, count, minH, maxH, col)` (varied buildings + lit windows)
+- `kit.tower(cx, baseY, w, h)` (3D shaded stone tower with balcony, glowing arched windows, conical roof & spire)
+- `kit.boat(x, WL, scale, accentCol)` (illuminated ferry/boat sitting naturally on `WL` with wake)
+- `kit.pineForest(x1, x2, baseY, count, col)` + `kit.glassCard(x, y, w, h, r)`
 
-Write a short plan first (it can be in comments):
-- Canvas size and aspect ratio (for example, a 800x600 viewBox).
-- A layout grid: main subject position, margins, the reading order.
-- Layers from back to front: background, main shapes, details, text.
-- A palette of 3–5 colors with enough contrast (aim for WCAG AA against the background for any text).
-- Every element gets explicit coordinates. Never say "roughly in the middle". Compute it.
+**Start from this complete, correct template** (copy it, then change positions/colours/elements):
 
-## 3. Write the code
-
-- Self-contained: inline styles, no external assets unless provided, embed fonts only if needed and fall back to system fonts.
-- Use groups (`<g>`), named IDs and comments so the image stays editable.
-- Prefer simple primitives (circle, rect, path with few points) over long freehand paths. Build complex shapes by combining simple ones.
-- Keep text as real text, not paths, so it stays crisp and editable. Check that text fits its box.
-- For generative art, use a seeded random generator so results are reproducible.
-
-## 4. Render
-
-Save the code to a file and render it to PNG. Use the bundled helper in this skill's `scripts/render.py` directory for common formats:
-
-```bash
-python <skill-dir>/scripts/render.py input.svg   # also .html, .mmd, .dot -> input.png
-python <skill-dir>/scripts/render.py card.html --width 1080 --height 1080 --no-full-page
+```html
+<!doctype html><html><head><meta charset="utf-8">
+<style>html,body{margin:0;background:#090D1F}canvas{display:block}</style></head>
+<body><canvas id="c" width="800" height="600"></canvas>
+<script src="file:///<skill-dir>/scripts/canvas_kit.js"></script>
+<script>
+const ctx = document.getElementById('c').getContext('2d');
+const W = 800, H = 600, WL = 420;                 // WL = waterline Y (always < H)
+const kit = createCanvasKit(ctx, W, H, 7, WL);
+kit.skyGradient([[0,'#090D1F'],[0.6,'#2A2350'],[1,'#B45C6A']], WL);
+kit.stars(120, WL * 0.6);
+kit.crescentMoon(620, 110, 28);
+kit.softCloud(220, 150, 220, 30, 'rgba(255,190,160,0.14)');
+kit.hills([[0,300],[120,285],[260,330],[360,WL]], '#0D0F22', WL);  // [x, y] pairs
+kit.tower(110, 294, 30, 80);                      // baseY = hill Y at x=110
+kit.suspensionBridge(300, 820, WL - 42, WL);     // deck 42px above water
+kit.water(WL, '#1B1A3A', '#05070F', 560, 'rgba(251,146,60,0.28)');
+kit.reflectionColumn(110, WL, 22, 110, '251,191,36');
+kit.waterReflections(WL, 80);
+kit.mistBand(WL, 6);
+kit.boat(480, WL + 70, 1, '#F97316');             // boat y >= WL
+</script></body></html>
 ```
 
-Or render directly:
-- SVG: `rsvg-convert -w 1200 in.svg -o out.png` or Python `cairosvg.svg2png(url="in.svg", write_to="out.png")`
-- HTML/Canvas/p5/Three.js: headless browser screenshot (for example, Playwright: `page.goto("file://...")`, wait for render, `page.screenshot(path="out.png")`)
-- matplotlib: `plt.savefig("out.png", dpi=150, bbox_inches="tight")`
-- Mermaid: `mmdc -i in.mmd -o out.png`; Graphviz: `dot -Tpng in.dot -o out.png`
+**Coordinate rules (most common small-model bug):**
+- Declare `const W = 800, H = 600, WL = Math.round(H * 0.7);` once and reuse `WL` everywhere. Every `wl`/`baseY`/`deckY` argument is a **Y coordinate** (`0 < y < H`) - never pass `W` or `H` as a waterline.
+- Bridge deck sits clearly above water: `deckY ~ WL - 40`. Landmarks on a hill: draw `kit.hills(...)` first, then use the hill's Y at that X as `baseY`.
+- Colours may be `#hex`, `rgba(...)` or `"r,g,b"` strings; the kit accepts all three.
+- Set `html,body{margin:0;background:<sky top colour>}` so no white page shows around the canvas.
+- The kit **skips** a call with impossible arguments and logs `[KIT] ...` for it (also for floating objects / mismatched waterlines); `render.py` prints every one of them in a single render, so fix them all at once.
 
-If no render tool is available, skip to delivery and say the image has not been visually verified.
+## 3. Craft standards (Anti-Clip-Art Rules)
 
-## 5. Inspect and fix (max 3 rounds)
+- **Grounding:** Every tower, building, hill, and bridge pier MUST anchor down to `y >= WL` (never float in mid-air).
+- **Depth order:** Sky -> Stars/Moon -> Soft Clouds -> Far Horizon/Bridge -> Hills/Town -> Landmarks -> Water -> Reflections -> Mist -> Foreground.
+- **No flat fills:** Use multi-stop gradients and `shadowBlur` / radial glow for all light sources.
+- See `references/procedural-recipes.md` for extra recipes.
 
-Open the PNG and check it with vision:
-- Overlapping or clipped elements, text spilling out of boxes
-- Elements outside the canvas or crowded against an edge
-- Proportions that look wrong, uneven spacing, misaligned items
-- Low-contrast text, colors that clash
-- Does it actually show what the user asked for?
+## 4. Render to PNG Automatically (Mandatory, 2x Retina + JS Error Guard)
 
-Fix the specific issue in code and re-render. Stop after 3 rounds or when nothing significant is left.
+**ALWAYS** convert the generated code to `.png` automatically before replying. NEVER stop at raw `.html`/`.svg` and NEVER ask the user "should I convert this to PNG?".
 
-## 6. Deliver
+```bash
+python <skill-dir>/scripts/render.py scene.html --width 800 --height 600 --no-full-page
+python <skill-dir>/scripts/render.py icon.svg --width 800 --height 600
+```
 
-- Give the source file (SVG/HTML/py) plus the rendered PNG.
-- One line on what it shows and what is easy to change (colors, text, sizes).
+`render.py` automatically uses Edge/Chrome fallback, renders at `2x` Retina, aborts if any JS `pageerror` occurs, keeps SVG icon backgrounds transparent, and prints `[LINT]` lines for problems it can detect from code:
+- `[KIT] ...` - canvas_kit warnings (floating tower/skyline, deck too low, mismatched waterline).
+- `EMPTY_REGION` - part of the canvas was never painted (e.g. water drawn below the canvas).
+- `MOTIF_TOO_SMALL` / `OFF_CENTER` / `TRANSLUCENT_OVERLAP` - icon composition problems (`.svg` inputs).
+- `OVERFLOW_CANVAS` - SVG text runs past the viewBox.
 
-## Limits and rules
+**Any `[LINT]` line or JS error means the image is NOT done:** fix the code and re-render.
 
-- Code-drawn images are strong for structure (diagrams, icons, UI, charts, typography) and weak for photorealism, faces, fur, complex textures. Say so and offer a stylized version instead of a bad realistic one.
-- Do not draw copyrighted characters, mascots, brand logos or reproductions of existing artworks. Create original designs instead.
-- Do not depict real identifiable people.
+## 5. Inspect and polish (Quality Gate: >= 8/10, max 3 rounds)
+
+**No vision input?** (text-only model) The `[LINT]` / `[KIT]` lines are your eyes. Iterate until the render prints none, then re-read your code against the coordinate rules in section 2 and the craft rules in section 3 before delivering. Do not claim a visual score you could not see.
+
+With vision, open the rendered PNG and check:
+- Technical: clipping, floating objects, black mask artifacts, JS errors, text overflow.
+- Aesthetic: depth, lighting, glow, reflections, silhouette richness.
+- If below 8/10 or any artifact exists, fix in code and re-render to `.png`.
+
+## 6. Deliver (Complete Package)
+
+- Always deliver the final rendered `.png` path (plus the source `.html`/`.svg`/`.py`) in one complete step without asking follow-up conversion questions.
