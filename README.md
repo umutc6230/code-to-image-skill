@@ -9,10 +9,9 @@ An agent skill that teaches LLMs to **create images by writing code**: pick a fo
 ```
 SKILL.md              # Skill talimatlari (frontmatter + is akisi)
 scripts/render.py     # SVG / HTML / Mermaid / Graphviz -> PNG + [LINT] (bos alan, delik, ikon kompozisyonu, kontrast)
-scripts/canvas_kit.js # Canvas sahne kiti: hazir paletler (kit.preset), dag/col/kulube/gunes...; hatali arguman -> [KIT] + satir no
+scripts/canvas_kit.js # Yalniz efekt kiti: finish (flat/painted/cinematic/pixel), haze, godRays - hazir nesne YOK
 scripts/critic.py     # OpenRouter vision elestirmeni: PNG -> {score, issues[line, fix]} (kod yazan model vision'siz olabilir)
-scripts/icons.py      # Lucide / Tabler / Phosphor ikonlari (Iconify API, cache) -> gomulu <g> parcasi
-references/           # sahne, ikon, palet, diyagram, grafik, infografik kurallari
+references/           # drawing-techniques (nesneleri sifirdan cizme), ikon, ikon stilleri, palet, diyagram, grafik, infografik
 eval/harness.py       # herhangi bir OpenRouter modeliyle skill'i olc (lint + elestirmen dongusu)
 tests/                # python -m pytest tests -q
 ```

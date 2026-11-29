@@ -237,6 +237,9 @@ def render_html(
         if js_errors:
             browser.close()
             sys.exit("JS pageerror during render:\n" + "\n".join(js_errors))
+        console = [
+            c for c in console if "willReadFrequently" not in c
+        ]  # Chrome perf hint, not a bug
         warnings = [c if c.startswith("[KIT]") else f"CONSOLE: {c}" for c in console]
         warnings += page.evaluate(LINT_JS, icon)
         for w in warnings:
