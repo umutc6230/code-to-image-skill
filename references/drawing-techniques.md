@@ -134,3 +134,63 @@ For products, objects or dramatic lighting a Three.js scene (PCFSoftShadowMap, d
 - Depth: far layers lighter than near ones; nothing important cut by the frame edge.
 - No hard-edged circles for clouds/foliage; no single-colour flat areas over ~20% of the image.
 - Everything the request names is present and recognisable.
+
+## Directional terrain texture (Canvas or fragment shader)
+
+Use a deterministic field so revisions keep the same landforms. This compact GLSL example works with normalized scene coordinates. Sample it at lower resolution for distant surfaces. First render flat fills, then enable these fields with the same composition and seed; compare the silhouette and focal contrast.
+
+```glsl
+float hash2(vec2 p) { return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
+float noise2(vec2 p) {
+    vec2 i=floor(p), f=fract(p), s=f*f*(3.0-2.0*f);
+    return mix(mix(hash2(i),hash2(i+vec2(1,0)),s.x),
+               mix(hash2(i+vec2(0,1)),hash2(i+vec2(1,1)),s.x),s.y);
+}
+float fbm(vec2 p) {
+    float sum=0.0, amplitude=0.5;
+    for(int i=0;i<4;i++){sum+=amplitude*noise2(p); p=p*2.03+13.7; amplitude*=0.5;}
+    return sum;
+}
+float rock(vec2 uv) { return fbm(uv*9.0 + 1.7*vec2(fbm(uv*3.0),fbm(uv*3.0+17.0))); }
+float ripple(vec2 uv) { return fbm(uv*vec2(6.0,85.0)); }
+```
+Use rock inside a clipped mountain silhouette; use ripple for horizontal reflection breakup. Fade high frequencies with distance. Reduce texture amplitude until the focal object is distinct at thumbnail size.
+
+![Same terrain with flat colour and directional texture](terrain-comparison.webp)
+
+## Product lighting with Three.js
+
+Use the project's installed Three.js ES module. Run in an HTML module served from localhost. Pass its namespace and a canvas to this example. The turned profile is deliberately simple so the edge highlight and contact shadow are easy to evaluate.
+
+```js
+function renderProduct(THREE, canvas) {
+  const renderer = new THREE.WebGLRenderer({canvas, antialias:true});
+  renderer.setSize(640,480);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xe7e2db);
+  const camera = new THREE.PerspectiveCamera(35,640/480,0.1,30);
+  camera.position.set(3,2.2,4); camera.lookAt(0,0.7,0);
+  const profile = [[0,0],[0.56,0],[0.63,0.09],[0.53,1.2],[0.35,1.38],[0,1.38]];
+  const body = new THREE.Mesh(
+    new THREE.LatheGeometry(profile.map(([r,y])=>new THREE.Vector2(r,y)),72),
+    new THREE.MeshStandardMaterial({color:0x407982,roughness:0.34,metalness:0.12})
+  );
+  body.castShadow = true; scene.add(body);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(30,30),
+    new THREE.MeshStandardMaterial({color:0xd9cec0,roughness:0.9}));
+  ground.rotation.x=-Math.PI/2; ground.receiveShadow=true; scene.add(ground);
+  const key = new THREE.DirectionalLight(0xffede0,3);
+  key.position.set(-3,5,3); key.castShadow=true; key.shadow.mapSize.set(1024,1024);
+  key.shadow.normalBias=0.015; scene.add(key);
+  scene.add(new THREE.HemisphereLight(0xf6faff,0x71645b,1.1));
+  renderer.render(scene,camera);
+  return renderer;
+}
+```
+Rotate the camera for a second view while keeping the lights fixed. Check floor contact and highlight shape in both views. Mark colour textures sRGB and keep roughness/normal maps in their default data space.
+
+![Rendered lathed body and contact shadow](product-lighting.webp)

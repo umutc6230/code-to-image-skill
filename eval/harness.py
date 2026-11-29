@@ -27,6 +27,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from PIL import Image
 import httpx
 
 SKILL = Path(__file__).resolve().parent.parent
@@ -92,6 +93,13 @@ TASKS = {
         "scene",
         "An 800x600 PIXEL-ART (16-bit game style) harbour at night: a lighthouse with a beam, "
         "moored boats, town lights on a hill, moon and reflections.",
+    ),
+    "metal": _task(
+        "icon", "A brushed metal compass app icon, original SVG, one red needle, legible at 32px."
+    ),
+    "glass": _task(
+        "icon",
+        "A translucent teal glass bottle app icon, original SVG, visible rim and thickness, legible at 32px.",
     ),
     "clay": _task(
         "icon",
@@ -162,6 +170,50 @@ def render(src: Path, w: int, h: int) -> tuple[bool, list[str], str]:
 
 def image_part(png: Path) -> dict:
     return {"type": "image_url", "image_url": {"url": critic._image_data_url(png)}}
+
+
+def feedback_views(png: Path, kind: str, issues: list[dict]) -> list[dict]:
+    parts = [image_part(png)]
+    with Image.open(png) as im:
+        if kind == "icon":
+            small = png.with_suffix(".32.png")
+            im.resize((32, 32), Image.Resampling.LANCZOS).save(small)
+            parts.extend(
+                [
+                    {"type": "text", "text": "Actual 32 px icon: check silhouette."},
+                    image_part(small),
+                ]
+            )
+        regions = [
+            "top-left",
+            "top-center",
+            "top-right",
+            "middle-left",
+            "center",
+            "middle-right",
+            "bottom-left",
+            "bottom-center",
+            "bottom-right",
+        ]
+        region = next(
+            (issue.get("region") for issue in issues if issue.get("region") in regions), None
+        )
+        if region:
+            row, col = divmod(regions.index(region), 3)
+            w, h = im.size
+            x, y = col * w // 4, row * h // 4
+            detail = png.with_suffix(".detail.png")
+            im.crop((x, y, x + w // 2, y + h // 2)).save(detail)
+            parts.extend(
+                [
+                    {
+                        "type": "text",
+                        "text": f"Detail from {region}: inspect lighting, edges and material.",
+                    },
+                    image_part(detail),
+                ]
+            )
+    return parts
 
 
 VARIANTS = [
@@ -312,6 +364,8 @@ def run_task(name: str, t: dict, a: argparse.Namespace, key: str) -> dict:
     log = {"task": name, "model": a.model, "rounds": [], "coder_cost": 0.0, "critic_cost": 0.0}
     t0 = time.time()
     best = {"score": -1, "code": None, "round": None, "verdict": None, "png": None}
+    saw_render = False
+    regions_by_png = {}
     staged = a.blockout and t["kind"] == "scene"
     if staged:
         blockout_stage(name, t, a, key, msgs, log)
@@ -362,7 +416,8 @@ def run_task(name: str, t: dict, a: argparse.Namespace, key: str) -> dict:
                 log["critic_cost"] += v.get("cost_usd") or 0
                 entry["score"], entry["verdict"] = v["score"], v["verdict"]
                 entry["issues"] = v["issues"]
-                if v["verdict"] == "pass":
+                regions_by_png[png] = v["issues"]
+                if v["verdict"] == "pass" and (not a.self_vision or saw_render):
                     break
             score = v["score"] if v else 0
             verdict = (
@@ -391,8 +446,10 @@ def run_task(name: str, t: dict, a: argparse.Namespace, key: str) -> dict:
                 )
         text = f"{feedback}\n\nThe file to fix, with line numbers:\n{numbered(base)}\n\n{FIX}"
         content = [{"type": "text", "text": text}]
-        if a.self_vision and image is not None:
-            content.append(image_part(image))
+        if a.self_vision and image is not None and rnd < a.rounds:
+            content.extend(feedback_views(image, t["kind"], regions_by_png.get(image, [])))
+            saw_render = True
+            entry["sent_to_next_round"] = True
         msgs.append({"role": "user", "content": content if a.self_vision else text})
     scored = [r for r in log["rounds"] if "score" in r]
     # final = best critic score (later round wins ties); without critic: last clean render
@@ -423,6 +480,8 @@ def main() -> None:
         help="scenes: flat-shape composition stage first (experimental: no gain measured)",
     )
     a = ap.parse_args()
+    if a.self_vision and a.rounds < 2:
+        ap.error("--self-vision requires --rounds >= 2 to review a rendered image")
     a.out.mkdir(parents=True, exist_ok=True)
     key = critic.api_key()
     results = [run_task(n, TASKS[n], a, key) for n in a.tasks.split(",")]

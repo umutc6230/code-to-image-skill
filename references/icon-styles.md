@@ -108,3 +108,42 @@ Also clip it to the tile: `<g clip-path="url(#tileClip)"><g filter="url(#longSha
   </filter>
 </defs>
 ```
+
+## One shape, three materials
+
+Draw the same rounded tile and a single circular test piece three times at the same size. Fix the light at upper left throughout, including small controls and rims. Define gradients per part (separate paths); a gradient on one compound path spans both earpieces.
+
+- Clay: use the clay filter above; blur SourceAlpha before diffuse lighting. Keep a broad highlight, soft occlusion at joints and a matte body.
+- Brushed metal: use this banded gradient across the piece. Add a fine directional grain clipped to its silhouette, keeping the strongest reflection narrow. Check a red compass needle against both light and dark bands.
+- Glass: let the background show through a tinted interior, add a second inset contour for thickness, then a short bright rim on the light-facing side. A uniform white outline reads as plastic.
+
+```svg
+<defs>
+  <linearGradient id="metal" x2=".8" y2="1">
+    <stop stop-color="#58616e"/><stop offset=".30" stop-color="#ebf3f6"/>
+    <stop offset=".38" stop-color="#818f9e"/><stop offset=".7" stop-color="#414d59"/>
+    <stop offset=".85" stop-color="#becbd1"/><stop offset="1" stop-color="#788792"/>
+  </linearGradient>
+</defs>
+<!-- Add this clay piece to the left; expand viewBox to "-110 0 400 160". -->
+<defs>
+  <filter id="matte" x="-20%" y="-20%" width="140%" height="140%">
+    <feGaussianBlur in="SourceAlpha" stdDeviation="4" result="height"/>
+    <feDiffuseLighting in="height" surfaceScale="7" lighting-color="#fff4e6" result="light">
+      <feDistantLight azimuth="225" elevation="52"/>
+    </feDiffuseLighting>
+    <feComposite in="SourceGraphic" in2="light" operator="arithmetic" k1=".8" k2=".35"/>
+    <feComposite in2="SourceAlpha" operator="in"/>
+  </filter>
+</defs>
+<circle cx="-40" cy="80" r="50" fill="#edae94" filter="url(#matte)"/>
+<circle cx="80" cy="80" r="50" fill="url(#metal)"/>
+<g transform="translate(120 0)">
+  <circle cx="80" cy="80" r="50" fill="#70d7ce" fill-opacity=".30" stroke="#a4eee2" stroke-width="4"/>
+  <circle cx="80" cy="80" r="45" fill="none" stroke="#317875" stroke-width="2"/>
+  <path d="M38 68 Q44 42 69 37" fill="none" stroke="#e7fff8" stroke-width="4" stroke-linecap="round"/>
+</g>
+```
+Inspect at 32 px for recognition, full size for the highlight direction, then inspect a crop of any part whose surface appears pasted on.
+
+![Same circular profile in clay, brushed metal and tinted glass](materials.webp)

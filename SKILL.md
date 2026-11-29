@@ -66,5 +66,7 @@ Then judge the picture:
 
 **Fix rounds are surgical:** change only the lines that cause the problems, keep everything else identical. **Keep your best version:** if a round scores lower or breaks the render, throw that change away, go back to the best version and try a different, smaller fix. Never claim a score you did not see or get from the critic.
 
+For clay, brushed metal and glass, use the material comparison in references/icon-styles.md. For terrain or water use the directional fields in references/drawing-techniques.md; for product perspective use its Three.js lighting example. In self-vision evaluations allow at least two rounds, inspect the supplied full image, the actual 32 px icon and any localized issue crop, and retain the best clean render.
+
 ## 5. Deliver
 The final `.png` path, the source file, and the final score (yours or the critic's).

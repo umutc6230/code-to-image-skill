@@ -82,11 +82,27 @@ SCHEMA = {
             "items": {
                 "type": "object",
                 "additionalProperties": False,
-                "required": ["severity", "problem", "fix", "line"],
+                "required": ["severity", "problem", "fix", "line", "region"],
                 "properties": {
                     "severity": {"type": "string", "enum": ["high", "medium", "low"]},
                     "problem": {"type": "string"},
                     "fix": {"type": "string", "description": "concrete code change"},
+                    "region": {
+                        "type": "string",
+                        "enum": [
+                            "whole",
+                            "top-left",
+                            "top-center",
+                            "top-right",
+                            "middle-left",
+                            "center",
+                            "middle-right",
+                            "bottom-left",
+                            "bottom-center",
+                            "bottom-right",
+                        ],
+                        "description": "Location of the visible issue in the rendered image. Use whole for global issues.",
+                    },
                     "line": {"type": "integer", "description": "code line to change, 0 if unknown"},
                 },
             },

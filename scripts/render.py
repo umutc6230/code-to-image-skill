@@ -166,7 +166,17 @@ def icon_contrast_lint(png: Path) -> list[str]:
     colours = centre.resize((32, 32), Image.BOX).quantize(8).convert("RGB").getcolors(4096)
     # Most common colour that is NOT the tile itself (thin-stroke icons leave lots of tile visible).
     motif = [(n, c) for n, c in colours if sum((a - b) ** 2 for a, b in zip(c, bg)) ** 0.5 > 12]
-    fg = max(motif)[1] if motif else bg
+    # A hollow motif exposes the tile gradient and shadow in its centre.
+    # Consider each colour occupying at least 3% of the sample.
+    candidates = [c for n, c in motif if n >= 32]
+    fg = max(
+        candidates,
+        key=lambda c: (
+            (max(_luminance(c), _luminance(bg)) + 0.05)
+            / (min(_luminance(c), _luminance(bg)) + 0.05)
+        ),
+        default=bg,
+    )
     lo, hi = sorted([_luminance(bg), _luminance(fg)])
     ratio = (hi + 0.05) / (lo + 0.05)
     if ratio >= 1.3:
