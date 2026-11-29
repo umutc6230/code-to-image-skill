@@ -10,6 +10,7 @@ Backends (install what you need):
     MMD  : npm i -g @mermaid-js/mermaid-cli   (mmdc)
     DOT  : system graphviz (dot)
 """
+
 import argparse
 import shutil
 import subprocess
@@ -17,7 +18,150 @@ import sys
 from pathlib import Path
 
 
+# In-page checks. Text-only models cannot look at the PNG, so every visual mistake we
+# can detect from code is reported as a [LINT] line instead.
+LINT_JS = """(icon) => {
+    const out = [];
+    const pct = (v) => Math.round(v * 100);
+
+    // 1) Canvas: rows/columns that nothing was painted on (e.g. water drawn below the canvas)
+    for (const cv of document.querySelectorAll('canvas')) {
+        let data;
+        try { data = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; }
+        catch { continue; }
+        const W = cv.width, H = cv.height;
+        const rowEmpty = new Array(H).fill(0), colEmpty = new Array(W).fill(0);
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+            if (data[(y * W + x) * 4 + 3] === 0) { rowEmpty[y]++; colEmpty[x]++; }
+        }
+        const band = (arr, size, total, axis) => {
+            let best = [0, -1, -1], start = -1;
+            for (let i = 0; i <= total; i++) {
+                const empty = i < total && arr[i] / size > 0.95;
+                if (empty && start < 0) start = i;
+                if (!empty && start >= 0) {
+                    if (i - start > best[0]) best = [i - start, start, i - 1];
+                    start = -1;
+                }
+            }
+            if (best[0] / total >= 0.03) {
+                out.push(`EMPTY_REGION: canvas ${axis}=${best[1]}..${best[2]} (${pct(best[0] / total)}% of the ` +
+                    `${axis === 'y' ? 'height' : 'width'}) is unpainted and shows the page background. ` +
+                    `Check waterline/ground/size arguments (Y values must be < ${H}, X values < ${W}).`);
+            }
+        };
+        band(rowEmpty, W, H, 'y');
+        band(colEmpty, H, W, 'x');
+    }
+
+    const svg = document.querySelector('svg');
+    if (!svg) return out;
+
+    // 2) SVG text overflow
+    const vb = svg.viewBox && svg.viewBox.baseVal && svg.viewBox.baseVal.width
+        ? svg.viewBox.baseVal : { x: 0, y: 0, width: svg.clientWidth || 1000, height: svg.clientHeight || 600 };
+    for (const t of svg.querySelectorAll('text')) {
+        const txt = (t.textContent || '').trim();
+        if (!txt) continue;
+        try {
+            const b = t.getBBox();
+            if (b.x < vb.x - 2 || b.x + b.width > vb.x + vb.width + 2) {
+                out.push(`OVERFLOW_CANVAS: "${txt.slice(0, 40)}"`);
+            }
+        } catch {}
+    }
+    if (!icon) return out;
+
+    // 3) Icon composition: motif size, centring, overlapping translucent shapes
+    const sr = svg.getBoundingClientRect(), area = sr.width * sr.height;
+    const all = [...svg.querySelectorAll('path,circle,ellipse,rect,polygon,polyline,line')]
+        .filter((e) => !e.closest('defs,clipPath,mask,symbol,marker,pattern'))
+        .map((e) => ({ e, r: e.getBoundingClientRect() }))
+        .filter((b) => b.r.width * b.r.height > 0);
+    // Background = the large shapes drawn first (full-bleed or inset tile), not the motif.
+    let nBg = 0;
+    while (nBg < all.length && all[nBg].r.width * all[nBg].r.height >= area * 0.5) nBg++;
+    const shapes = all.slice(nBg);
+    if (!shapes.length) return out;
+    const x1 = Math.min(...shapes.map((b) => b.r.left)), x2 = Math.max(...shapes.map((b) => b.r.right));
+    const y1 = Math.min(...shapes.map((b) => b.r.top)), y2 = Math.max(...shapes.map((b) => b.r.bottom));
+    const wP = (x2 - x1) / sr.width, hP = (y2 - y1) / sr.height;
+    if (Math.max(wP, hP) < 0.55) {
+        out.push(`MOTIF_TOO_SMALL: the motif spans only ${pct(wP)}% x ${pct(hP)}% of the icon; ` +
+            `scale it to 60-80% of the width so it still reads at 32px.`);
+    }
+    const dx = ((x1 + x2) / 2 - (sr.left + sr.width / 2)) / sr.width;
+    const dy = ((y1 + y2) / 2 - (sr.top + sr.height / 2)) / sr.height;
+    if (Math.abs(dx) > 0.12 || Math.abs(dy) > 0.12) {
+        out.push(`OFF_CENTER: motif centre is ${pct(dx)}% right / ${pct(dy)}% down of the icon centre ` +
+            `(keep within +-8%); move or translate the whole motif.`);
+    }
+    const translucent = shapes.filter((b) => {
+        const cs = getComputedStyle(b.e);
+        return parseFloat(cs.opacity) < 1 || parseFloat(cs.fillOpacity) < 1;
+    });
+    let overlaps = 0;
+    for (let i = 0; i < translucent.length; i++) for (let j = i + 1; j < translucent.length; j++) {
+        const a = translucent[i].r, b = translucent[j].r;
+        if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) overlaps++;
+    }
+    if (overlaps) {
+        out.push(`TRANSLUCENT_OVERLAP: ${overlaps} pair(s) of semi-transparent shapes overlap, so darker seams ` +
+            `show where they meet. Merge them into ONE opaque <path> (or put the opacity on a parent <g>).`);
+    }
+    return out;
+}"""
+
+
+def _luminance(rgb: tuple) -> float:
+    def ch(v: int) -> float:
+        v /= 255
+        return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+
+    r, g, b = rgb[:3]
+    return 0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b)
+
+
+def icon_contrast_lint(png: Path) -> list[str]:
+    """Tile colour vs the dominant colour of the icon's centre: pale-on-pale vanishes at 32px."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return []
+    im = Image.open(png).convert("RGBA")
+    w, h = im.size
+    top = next((y for y in range(h // 2) if im.getpixel((w // 2, y))[3] > 200), None)
+    if top is None:
+        return []
+    y0 = top + int(h * 0.01)
+    box = (int(w * 0.45), y0, int(w * 0.55), y0 + int(h * 0.025))
+    bg = im.crop(box).convert("RGB").resize((1, 1), Image.BOX).getpixel((0, 0))
+    centre = im.crop((int(w * 0.3), int(h * 0.3), int(w * 0.7), int(h * 0.7))).convert("RGB")
+    fg = max(centre.resize((32, 32), Image.BOX).quantize(8).convert("RGB").getcolors(4096))[1]
+    lo, hi = sorted([_luminance(bg), _luminance(fg)])
+    ratio = (hi + 0.05) / (lo + 0.05)
+    if ratio >= 1.3:
+        return []
+    hexc = "#{:02X}{:02X}{:02X}".format
+    return [
+        f"LOW_CONTRAST: main motif colour {hexc(*fg)} vs tile {hexc(*bg)} is only {ratio:.2f}:1, "
+        "so the icon turns into a blank square at 32px. Use a saturated/dark tile behind a light "
+        "motif (or the reverse), aim for >= 1.8:1."
+    ]
+
+
 def render_svg(src: Path, out: Path, width: int, height: int) -> None:
+    # Browser first: it runs the icon lint and keeps the background transparent.
+    try:
+        import playwright  # noqa: F401
+
+        render_html(src, out, width, height, full_page=False, icon=True)
+        for w in icon_contrast_lint(out):
+            print(f"[LINT] {w}", file=sys.stderr)
+        return
+    except ImportError:
+        pass
+
     try:
         import cairosvg
 
@@ -29,25 +173,50 @@ def render_svg(src: Path, out: Path, width: int, height: int) -> None:
     if shutil.which("rsvg-convert"):
         subprocess.run(["rsvg-convert", "-w", str(width), str(src), "-o", str(out)], check=True)
         return
-
-    try:
-        render_html(src, out, width, height, full_page=True)
-    except SystemExit:
-        sys.exit("Install cairosvg (pip), rsvg-convert, or playwright to render SVG.")
+    sys.exit("Install playwright (pip), cairosvg, or rsvg-convert to render SVG.")
 
 
-def render_html(src: Path, out: Path, width: int, height: int, full_page: bool = True) -> None:
+def render_html(
+    src: Path, out: Path, width: int, height: int, full_page: bool = True, icon: bool = False
+) -> None:
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
         sys.exit("Install playwright: pip install playwright && playwright install chromium")
     with sync_playwright() as p:
-        browser = p.chromium.launch()
-        page = browser.new_page(viewport={"width": width, "height": height})
+        browser = None
+        last_err: Exception | None = None
+        for kwargs in ({}, {"channel": "msedge"}, {"channel": "chrome"}):
+            try:
+                browser = p.chromium.launch(**kwargs)
+                break
+            except Exception as exc:
+                last_err = exc
+        if browser is None:
+            raise last_err or RuntimeError("Chromium/Edge/Chrome launch failed")
+        page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=2)
+        js_errors: list[str] = []
+        page.on("pageerror", lambda err: js_errors.append(str(err)))
+        console: list[str] = []
+        page.on(
+            "console",
+            lambda m: console.append(m.text) if m.type in ("warning", "error") else None,
+        )
         page.goto(src.resolve().as_uri())
         page.wait_for_load_state("networkidle")
         page.wait_for_timeout(500)  # let canvas / animations draw a frame
-        page.screenshot(path=str(out), full_page=full_page)
+        if js_errors:
+            browser.close()
+            sys.exit("JS pageerror during render:\n" + "\n".join(js_errors))
+        warnings = [c if c.startswith("[KIT]") else f"CONSOLE: {c}" for c in console]
+        warnings += page.evaluate(LINT_JS, icon)
+        for w in warnings:
+            print(f"[LINT] {w}", file=sys.stderr)
+        if warnings:
+            print(
+                f"[LINT] {len(warnings)} issue(s): fix them in code and re-render.", file=sys.stderr
+            )
+        page.screenshot(path=str(out), full_page=full_page, omit_background=icon)
         browser.close()
 
 
@@ -58,12 +227,16 @@ def render_cli(cmd: list[str], tool: str) -> None:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("input", type=Path)
     ap.add_argument("output", type=Path, nargs="?")
     ap.add_argument("--width", type=int, default=1200)
     ap.add_argument("--height", type=int, default=800)
-    ap.add_argument("--no-full-page", action="store_true", help="Clip HTML screenshot to viewport size")
+    ap.add_argument(
+        "--no-full-page", action="store_true", help="Clip HTML screenshot to viewport size"
+    )
     args = ap.parse_args()
 
     src: Path = args.input

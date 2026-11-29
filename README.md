@@ -8,7 +8,9 @@ An agent skill that teaches LLMs to **create images by writing code**: pick a fo
 
 ```
 SKILL.md          # Skill talimatları (frontmatter + iş akışı)
-scripts/render.py # SVG / HTML / Mermaid / Graphviz -> PNG yardımcı script
+scripts/render.py # SVG / HTML / Mermaid / Graphviz -> PNG + [LINT] (boş alan, ikon kompozisyonu, kontrast)
+scripts/canvas_kit.js # Canvas sahne yardımcıları; hatalı argümanı [KIT] mesajıyla raporlar
+tests/            # python -m pytest tests -q  (render + lint self-test)
 ```
 
 ## Kullanım / Usage
