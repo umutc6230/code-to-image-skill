@@ -173,3 +173,17 @@ def test_gap_between_layers_is_reported(tmp_path):
     )
     _, out, _ = render(tmp_path, "gap.html", scene(js))
     assert "HOLES" in out, out
+
+
+def test_empty_foreground_is_reported_and_framed_one_is_not(tmp_path):
+    empty = OWN + "ctx.fillStyle='#120C24';ctx.fillRect(0,230,W,70);"  # flat band over the bottom
+    _, out, _ = render(tmp_path, "fg_empty.html", scene(empty))
+    assert "EMPTY_FOREGROUND" in out, out
+    framed = empty + (
+        "ctx.fillStyle='#E8E0F0';ctx.beginPath();ctx.moveTo(0,H);ctx.lineTo(0,245);"
+        "ctx.quadraticCurveTo(90,230,170,270);ctx.lineTo(170,H);ctx.fill();"
+        "for(let i=0;i<40;i++){ctx.fillStyle='rgba(255,255,255,'+(i%3)/4+')';"
+        "ctx.fillRect(200+i*5,250+(i*7)%40,3,3);}"
+    )
+    _, out, _ = render(tmp_path, "fg_framed.html", scene(framed))
+    assert "EMPTY_FOREGROUND" not in out, out

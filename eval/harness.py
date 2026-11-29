@@ -6,6 +6,9 @@ Loop per task: SKILL.md (+ references) as system prompt -> model writes the whol
   --self-vision : the model gets its OWN rendered PNG and must judge and fix it itself
                   (the critic only scores, its notes are not shown to the model)
   otherwise     : the critic's verdict (score + issues with line numbers) is fed back as text
+--drafts N: the first draft is made N times in parallel (different compositions) and the critic
+picks the best by pairwise comparison. --blockout (scenes): stage 1 is a flat-shape blockout judged
+on composition rules (revised once if < 8), stage 2 adds detail on the approved layout.
 Regressions (lower score or a broken render) are discarded: the next round restarts from the best
 version. Up to --rounds renders per task; the best-scoring round is the result.
 
@@ -21,6 +24,7 @@ import re
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import httpx
@@ -114,9 +118,11 @@ def system_prompt(refs: list[str], self_vision: bool) -> str:
     return "\n\n---\n".join(parts)
 
 
-def chat(model: str, msgs: list[dict], key: str, log: dict, reasoning: int = 6000) -> str:
+def chat(
+    model: str, msgs: list[dict], key: str, log: dict, reasoning: int = 6000, temp: float = 0.3
+) -> str:
     # reasoning models spend max_tokens on thinking first: cap thinking, leave room for the file
-    body = {"model": model, "messages": msgs, "max_tokens": 32000, "temperature": 0.3}
+    body = {"model": model, "messages": msgs, "max_tokens": 32000, "temperature": temp}
     body["usage"] = {"include": True}
     if reasoning:
         body["reasoning"] = {"max_tokens": reasoning}
@@ -158,6 +164,139 @@ def image_part(png: Path) -> dict:
     return {"type": "image_url", "image_url": {"url": critic._image_data_url(png)}}
 
 
+VARIANTS = [
+    "",
+    "Variant B: choose a clearly DIFFERENT composition from the obvious one (different focal "
+    "placement, different foreground framing, different light position).",
+    "Variant C: yet another distinct composition (e.g. a diagonal or S-curve layout, focal point "
+    "on the other third, a different viewpoint height).",
+    "Variant D: a bold, unusual but still faithful composition.",
+]
+
+BLOCKOUT = (
+    "\n\nSTAGE 1 - BLOCKOUT. Write the file with the plan comment (sections 0 and 0b checklist) and "
+    "ONLY flat single-colour shapes: the sky gradient, every mountain range / ground layer as its "
+    "final silhouette, water, and every object as a simple flat silhouette at its FINAL position and "
+    "size. No textures, no details, no effects, no kit.finish. It will be judged on composition only."
+)
+DETAIL = (
+    "STAGE 2 - DETAIL. The blockout above is approved. Keep every position, size and silhouette "
+    "exactly; now draw all detail with the techniques (textures, shading, reflections, glows), add "
+    "the effects and the finish. Send the complete file."
+)
+
+
+def with_hint(msgs: list[dict], hint: str) -> list[dict]:
+    if not hint:
+        return msgs
+    last = dict(msgs[-1])
+    if isinstance(last["content"], str):
+        last["content"] = last["content"] + "\n\n" + hint
+    else:
+        last["content"] = last["content"] + [{"type": "text", "text": hint}]
+    return msgs[:-1] + [last]
+
+
+def best_of(
+    prefix: str, msgs: list[dict], t: dict, a: argparse.Namespace, key: str, log: dict, kind: str
+) -> tuple[str, str, Path] | None:
+    """Generate a.drafts variants in parallel, render them, keep the pairwise-best one."""
+    n = max(1, a.drafts)
+    temps = [0.3, 0.8, 0.9, 1.0]
+
+    def one(i: int):
+        reply = chat(
+            a.model, with_hint(msgs, VARIANTS[i % 4]), key, log, a.reasoning_tokens, temps[i % 4]
+        )
+        code = extract(reply)
+        if not code:
+            return None
+        src = a.out / f"{prefix}_d{i + 1}.{t['ext']}"
+        src.write_text(code, encoding="utf-8")
+        ok, lint, _ = render(src, *t["size"])
+        log.setdefault("drafts", []).append(
+            {"file": src.name, "render_ok": ok, "lint": lint, "stage": prefix}
+        )
+        return (reply, code, src.with_suffix(".png"), ok, lint) if ok else None
+
+    with ThreadPoolExecutor(n) as ex:
+        cands = [c for c in ex.map(one, range(n)) if c]
+    if not cands:
+        return None
+    clean = [c for c in cands if not c[4]] or cands  # prefer drafts without lint
+    champ = clean[0]
+    for cand in clean[1:]:
+        try:
+            res = critic.compare(champ[2], cand[2], t["request"], kind, a.critic, key=key)
+        except critic.CriticError as exc:
+            log.setdefault("warnings", []).append(f"compare failed: {exc}")
+            continue
+        log["critic_cost"] += res["cost_usd"] or 0
+        log.setdefault("picks", []).append(
+            {"a": champ[2].name, "b": cand[2].name, "winner": res["winner"], "why": res["reasons"]}
+        )
+        if res["winner"] == "B":
+            champ = cand
+    return champ[0], champ[1], champ[2]
+
+
+def blockout_stage(
+    name: str, t: dict, a: argparse.Namespace, key: str, msgs: list[dict], log: dict
+) -> None:
+    """Composition first: pick the best blockout, check it against the rules, revise once,
+    then hand the approved blockout to the detail stage (mutates msgs)."""
+    msgs[-1] = {"role": "user", "content": msgs[-1]["content"] + BLOCKOUT}
+    picked = best_of(f"{name}_blockout", msgs, t, a, key, log, "blockout")
+    if not picked:
+        msgs[-1] = {"role": "user", "content": msgs[-1]["content"].replace(BLOCKOUT, "")}
+        log.setdefault("warnings", []).append("no usable blockout; skipped stage 1")
+        return
+    reply, code, png = picked
+    v = critic.critique(png, t["request"], code, "blockout", a.critic, key=key)
+    log["critic_cost"] += v.get("cost_usd") or 0
+    log["blockout"] = [{"file": png.name, "score": v["score"], "issues": v["issues"]}]
+    msgs.append({"role": "assistant", "content": reply})
+    if v["score"] < 8:  # one composition revision before any detail is drawn
+        note = (
+            "Here is your blockout. Check it against the composition rules (0b) and fix what is "
+            "wrong. Keep it a flat blockout."
+            if a.self_vision
+            else "Composition critic on your blockout:\n"
+            + json.dumps({k: v[k] for k in ("score", "issues")}, indent=1)
+        )
+        text = f"{note}\n\n{numbered(code)}\n\nSend the complete corrected blockout."
+        msgs.append(
+            {
+                "role": "user",
+                "content": [{"type": "text", "text": text}, image_part(png)]
+                if a.self_vision
+                else text,
+            }
+        )
+        reply2 = chat(a.model, msgs, key, log, a.reasoning_tokens)
+        code2 = extract(reply2)
+        if code2:
+            src = a.out / f"{name}_blockout_rev.{t['ext']}"
+            src.write_text(code2, encoding="utf-8")
+            ok, lint, _ = render(src, *t["size"])
+            if ok:
+                v2 = critic.critique(
+                    src.with_suffix(".png"), t["request"], code2, "blockout", a.critic, key=key
+                )
+                log["critic_cost"] += v2.get("cost_usd") or 0
+                log["blockout"].append({"file": src.name, "score": v2["score"]})
+                if v2["score"] >= v["score"]:
+                    reply, code, png = reply2, code2, src.with_suffix(".png")
+        msgs.append({"role": "assistant", "content": reply})
+    text = f"{DETAIL}\n\nApproved blockout:\n{numbered(code)}"
+    msgs.append(
+        {
+            "role": "user",
+            "content": [{"type": "text", "text": text}, image_part(png)] if a.self_vision else text,
+        }
+    )
+
+
 FIX = (
     "Fix ONLY what is wrong (change only the lines that cause it; keep every other line "
     "identical). Send the complete corrected file."
@@ -173,8 +312,15 @@ def run_task(name: str, t: dict, a: argparse.Namespace, key: str) -> dict:
     log = {"task": name, "model": a.model, "rounds": [], "coder_cost": 0.0, "critic_cost": 0.0}
     t0 = time.time()
     best = {"score": -1, "code": None, "round": None, "verdict": None, "png": None}
+    staged = a.blockout and t["kind"] == "scene"
+    if staged:
+        blockout_stage(name, t, a, key, msgs, log)
     for rnd in range(1, a.rounds + 1):
-        reply = chat(a.model, msgs, key, log, a.reasoning_tokens)
+        if rnd == 1 and a.drafts > 1 and not staged:
+            picked = best_of(name, msgs, t, a, key, log, t["kind"])
+            reply = picked[0] if picked else chat(a.model, msgs, key, log, a.reasoning_tokens)
+        else:
+            reply = chat(a.model, msgs, key, log, a.reasoning_tokens)
         code = extract(reply)
         msgs.append({"role": "assistant", "content": reply})
         if not code:
@@ -268,6 +414,14 @@ def main() -> None:
     ap.add_argument("--self-vision", action="store_true", help="model sees its own renders")
     ap.add_argument("--rounds", type=int, default=4)
     ap.add_argument("--reasoning-tokens", type=int, default=6000, help="0 = do not send")
+    ap.add_argument(
+        "--drafts", type=int, default=1, help="parallel first drafts, pairwise best (3 recommended)"
+    )
+    ap.add_argument(
+        "--blockout",
+        action="store_true",
+        help="scenes: flat-shape composition stage first (experimental: no gain measured)",
+    )
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
     key = critic.api_key()
