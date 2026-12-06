@@ -52,6 +52,14 @@ KIND_RULES = {
         "Chart: correct encoding, readable axes and labels, no overlap, one highlight colour, no "
         "chartjunk, title states the takeaway."
     ),
+    "animation": (
+        "Animation contact sheet (chronological keyframes t=0..1): clear character/subject "
+        "silhouette and charm, physically connected mechanics (e.g. feet stay on rotating pedals, "
+        "wheels/tires grounded on road, limbs attached at joints), readable smooth motion across "
+        "frames, parallax/secondary motion (scarf, bobbing, particles, spokes), micro-details "
+        "(eye blink, breath puff, wheel spray, expressive acting), cohesive palette and lighting, "
+        "and seamless loop continuity."
+    ),
 }
 KIND_RULES["auto"] = " / ".join(KIND_RULES.values())
 KIND_RULES["blockout"] = (
@@ -199,7 +207,7 @@ def critique(
     body = {
         "model": model,
         "temperature": 0.2,
-        "max_tokens": 3000,
+        "max_tokens": 6000,
         "messages": [
             {"role": "system", "content": _system_prompt(kind)},
             {

@@ -17,6 +17,7 @@ You do not call an image API and there is no library of finished objects. Every 
 | Infographic, poster, social card | JSON -> `scripts/render_infographic.py` (preferred) or HTML + CSS Grid/Flexbox | `references/infographics.md` |
 | Data chart | SVG/Canvas or matplotlib | `references/charts.md` |
 | 3D object / product / dramatic lighting | Three.js (your own geometry) | `references/drawing-techniques.md` section 10 |
+| Animated loop / character / motion graphic | HTML + `<canvas>` (`window.renderFrame(t)`) -> `scripts/render_animation.py` | `references/animations.md` |
 
 ## 2. Workflow
 
@@ -39,6 +40,7 @@ You do not call an image API and there is no library of finished objects. Every 
    python <skill-dir>/scripts/render.py scene.html --width 800 --height 600 --no-full-page
    python <skill-dir>/scripts/render.py icon.svg --width 512 --height 512
    python <skill-dir>/scripts/render.py diagram.svg --width 1000 --height 600 --no-icon-lint
+   python <skill-dir>/scripts/render_animation.py anim.html anim.gif --width 640 --height 400 --fps 24 --duration 3.0
    ```
 6. **Check and polish** (section 4) until the quality gate passes, max 3-4 rounds.
 
@@ -62,6 +64,7 @@ Then judge the picture:
 - **Text-only, or for a second opinion:** run the vision critic (needs `OPENROUTER_API_KEY`; default `google/gemini-3.6-flash`, ~$0.006 per image):
   ```bash
   python <skill-dir>/scripts/critic.py scene.png --request "<the user's request>" --code scene.html --kind scene
+  python <skill-dir>/scripts/critic.py anim_sheet.png --request "<the user's request>" --code anim.html --kind animation
   ```
   It returns `{score, verdict, missing, issues:[{severity, problem, fix, line}]}`; done when `verdict` is `pass`.
 

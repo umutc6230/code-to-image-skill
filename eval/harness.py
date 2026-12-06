@@ -41,9 +41,22 @@ SCENE = (
 )
 SCENE_REFS = ["drawing-techniques.md", "palettes.md"]
 ICON_REFS = ["icons.md", "palettes.md", "icon-styles.md"]
+ANIM_REFS = ["animations.md"]
+ANIM_NOTE = (
+    "Body margin 0, canvas exactly 640x400. Define window.renderFrame(t, i, total) for a seamless "
+    "loop (t in [0, 1)). Start with a 4-line Beat Sheet comment (Primary, Secondary, Micro-details, Rig)."
+)
 
 
 def _task(kind: str, request: str) -> dict:
+    if kind == "animation":
+        return {
+            "kind": kind,
+            "ext": "html",
+            "refs": ANIM_REFS,
+            "size": (640, 400),
+            "request": request,
+        }
     scene = kind == "scene"
     return {
         "kind": kind,
@@ -106,6 +119,14 @@ TASKS = {
         "A modern app icon (512x512 SVG) in soft 3D CLAY style for a music app called 'Ritim': "
         "headphones or a music note as the main motif. Readable at 32px.",
     ),
+    "penguin_anim": _task(
+        "animation",
+        "A 640x400 seamless looping animation of a charming penguin wearing a red beanie and "
+        "waving scarf riding a vintage bicycle along a snowy mountain road at sunrise: 2-bone IK "
+        "legs with webbed orange feet locked to rotating pedals, spinning spoked wheels, parallax "
+        "snow hills and pines, plus micro-details (eye blink, cold breath puff from beak, and "
+        "wheel snow spray).",
+    ),
 }
 
 
@@ -159,10 +180,28 @@ def numbered(code: str) -> str:
     return "\n".join(f"{i:4d} | {ln}" for i, ln in enumerate(code.splitlines(), 1))
 
 
-def render(src: Path, w: int, h: int) -> tuple[bool, list[str], str]:
-    cmd = [sys.executable, str(SKILL / "scripts" / "render.py"), str(src), "--width", str(w)]
-    cmd += ["--height", str(h), "--no-full-page"]
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+def render(src: Path, w: int, h: int, kind: str = "scene") -> tuple[bool, list[str], str]:
+    if kind == "animation":
+        cmd = [
+            sys.executable,
+            str(SKILL / "scripts" / "render_animation.py"),
+            str(src),
+            str(src.with_suffix(".gif")),
+            "--width",
+            str(w),
+            "--height",
+            str(h),
+            "--fps",
+            "18",
+            "--duration",
+            "2.5",
+            "--sheet",
+            str(src.with_suffix(".png")),
+        ]
+    else:
+        cmd = [sys.executable, str(SKILL / "scripts" / "render.py"), str(src), "--width", str(w)]
+        cmd += ["--height", str(h), "--no-full-page"]
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=240)
     out = (p.stderr + p.stdout).strip()
     lint = [ln for ln in out.splitlines() if ln.startswith("[LINT]") and "issue(s)" not in ln]
     return p.returncode == 0, lint, out
@@ -356,7 +395,12 @@ FIX = (
 
 
 def run_task(name: str, t: dict, a: argparse.Namespace, key: str) -> dict:
-    request = t["request"] + (" " + SCENE if t["ext"] == "html" else "")
+    suffix = (
+        (" " + ANIM_NOTE)
+        if t["kind"] == "animation"
+        else (" " + SCENE if t["ext"] == "html" else "")
+    )
+    request = t["request"] + suffix
     msgs = [
         {"role": "system", "content": system_prompt(t["refs"], a.self_vision)},
         {"role": "user", "content": request},
@@ -392,7 +436,11 @@ def run_task(name: str, t: dict, a: argparse.Namespace, key: str) -> dict:
         src = a.out / f"{name}_r{rnd}.{t['ext']}"
         src.write_text(code, encoding="utf-8")
         png = src.with_suffix(".png")
-        ok, lint, out = render(src, *t["size"])
+        ok, lint, out = (
+            render(src, *t["size"], t["kind"])
+            if t["kind"] == "animation"
+            else render(src, *t["size"])
+        )
         entry = {"round": rnd, "render_ok": ok, "lint": lint, "lines": code.count("\n") + 1}
         log["rounds"].append(entry)
         base, image = code, png if ok else None

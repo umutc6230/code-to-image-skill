@@ -33,6 +33,7 @@
 - **Effects-Only Finishing Kit (`scripts/canvas_kit.js`):** Deterministic PRNG (`kit.rng()`, `kit.R()`), aerial perspective (`kit.haze()`), light shafts (`kit.godRays()`), and 4 one-line art styles (`flat`, `painted`, `cinematic`, `pixel`).
 - **Automated Visual Lint (`scripts/render.py`):** Detects unpainted bands (`EMPTY_REGION`), layer gaps (`HOLES`), empty foregrounds (`EMPTY_FOREGROUND`), overflowing SVG labels (`OVERFLOW_CANVAS`), and icon composition/contrast issues (`CLIPPED`, `MOTIF_TOO_SMALL`, `OFF_CENTER`, `TRANSLUCENT_OVERLAP`, `LOW_CONTRAST`). Supports `--no-icon-lint` for non-icon SVGs.
 - **Deterministic Diagram & Infographic Renderers:** Fast JSON-to-2x-PNG generators (`scripts/render_diagram.py`, `scripts/render_infographic.py`) with automatic column layout, orthogonal skip-arrow routing, and flexible color/alpha parsing.
+- **Deterministic Animation Engine (`scripts/render_animation.py`):** Renders pure-code `window.renderFrame(t)` animations frame-by-frame to crisp GIF/MP4 (using `ffmpeg` palettegen/paletteuse when available, Pillow fallback) plus a chronological keyframe contact sheet (`*_sheet.png`) with automated `[LINT]` checks (`NO_RENDER_FRAME`, `STATIC_ANIMATION`, `LOOP_SEAM`) and `critic.py --kind animation`.
 - **Position-Bias-Free Pairwise Critic (`scripts/critic.py`) & Eval Harness (`eval/harness.py`):** Evaluates models via OpenRouter with strict JSON schemas, 32px icon & localized issue crops, and swapped `AB`/`BA` pairwise comparisons.
 
 ---
@@ -60,6 +61,16 @@ All examples below were rendered directly by this skill's own scripts (`render.p
     <td align="center">
       <img src="docs/screenshots/modes-infographic.png" alt="Modes Infographic" width="100%" /><br />
       <sub><strong><code>render_infographic.py</code>:</strong> Deterministic JSON -> 2x Retina comparison card</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="docs/screenshots/penguin-bicycle.gif" alt="Pure-Code Penguin Riding a Bicycle Animation" width="100%" /><br />
+      <sub><strong><code>render_animation.py</code> (Pure Code GIF, 9/10 Critic):</strong> Seamless 3s 24fps loop with 2-bone IK pedaling legs, spinning spoked wheels, parallax snow hills, and waving scarf</sub>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/penguin-bicycle-sheet.png" alt="Animation Contact Sheet" width="100%" /><br />
+      <sub><strong>Auto-Generated Contact Sheet:</strong> 6 evenly spaced keyframes fed into <code>critic.py --kind animation</code> for closed-loop motion verification</sub>
     </td>
   </tr>
 </table>
@@ -106,12 +117,14 @@ code-to-image-skill/
 ├── requirements.txt               # Python dependencies
 ├── scripts/
 │   ├── render.py                  # SVG / HTML / Mermaid / Graphviz -> 2x PNG + automated [LINT]
+│   ├── render_animation.py        # Deterministic window.renderFrame(t) -> GIF/MP4 + contact sheet + [LINT]
 │   ├── canvas_kit.js              # Effects-only Canvas kit (haze, godRays, finish, PRNG, [KIT] guards)
 │   ├── critic.py                  # OpenRouter vision critic + AB/BA pairwise comparison (JSON schema)
 │   ├── render_diagram.py          # Deterministic JSON -> 2x Retina architecture diagram
 │   └── render_infographic.py      # Deterministic JSON -> 2x Retina comparison / bento infographic
 ├── references/
 │   ├── drawing-techniques.md      # From-scratch drawing techniques, composition rules (0b), Three.js
+│   ├── animations.md              # Deterministic renderFrame(t), seamless loops, 2-bone IK & motion polish
 │   ├── icon-styles.md             # Copy-paste SVG defs (flat, clay, glossy, glass, longShadow)
 │   ├── icons.md                   # Icon silhouette, proportion, and 32px readability rules
 │   ├── palettes.md                # Curated color palettes for scenes and icons
@@ -168,6 +181,10 @@ python scripts/render.py diagram.svg --width 1000 --height 600 --no-icon-lint
 # Deterministic JSON -> 2x PNG diagram & infographic
 python scripts/render_diagram.py spec.json diagram.png
 python scripts/render_infographic.py spec.json card.png
+
+# Deterministic pure-code animation -> GIF/MP4 + contact sheet
+python scripts/render_animation.py penguin.html penguin.gif --width 640 --height 400 --fps 24 --duration 3.0
+python scripts/critic.py penguin_sheet.png --request "penguin riding a bicycle" --code penguin.html --kind animation
 ```
 
 ### Vision Critic (OpenRouter)

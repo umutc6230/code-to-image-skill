@@ -5,6 +5,8 @@ All notable changes to this project are documented in this file.
 ## [Unreleased]
 
 ### Added
+- Deterministic pure-code animation engine (`scripts/render_animation.py`) supporting `window.renderFrame(t)` -> GIF/MP4 (ffmpeg palettegen/paletteuse with Pillow fallback), automatic keyframe contact sheets (`*_sheet.png`), and animation `[LINT]` checks (`NO_RENDER_FRAME`, `STATIC_ANIMATION`, `LOOP_SEAM`).
+- Animation vision critic rubric (`scripts/critic.py --kind animation`), authoring guide (`references/animations.md` with 2-bone IK and seamless loop math), unit tests (`tests/test_animation.py`), and pure-code Penguin Riding a Bicycle showcase (`docs/screenshots/penguin-bicycle.gif`).
 - `--no-icon-lint` CLI flag in `scripts/render.py` for rendering non-icon SVGs without false-positive icon composition/contrast lints.
 - Automatic orthogonal routing above columns for non-adjacent and reverse arrows in `scripts/render_diagram.py`, plus dynamic width sizing for the top-right badge pill.
 - Flexible color/alpha parsing (`#RGB`, `#RRGGBB`, `rgb(...)`) in `scripts/render_infographic.py`.
