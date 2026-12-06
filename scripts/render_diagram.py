@@ -48,13 +48,23 @@ def build_html(spec: dict) -> tuple[str, int, int]:
 
     max_items = max((len(c.get("items", [])) for c in cols), default=3)
     col_h = 92 + max_items * 54 + 16
-    top_y = 124
+    arrows = spec.get("arrows", [])
+    skip_arrows = [
+        a
+        for a in arrows
+        if 0 <= int(a["from"]) < n
+        and 0 <= int(a["to"]) < n
+        and (int(a["to"]) - int(a["from"]) != 1)
+    ]
+    top_y = 124 + (38 * len(skip_arrows) if skip_arrows else 0)
     has_ret = bool(spec.get("return_arrow"))
     height = top_y + col_h + (108 if has_ret else 64)
 
     title = _esc(spec.get("title", "Architecture Diagram"))
     subtitle = _esc(spec.get("subtitle", ""))
-    badge = _esc(spec.get("badge", "2x Retina · Auto-Layout"))
+    badge_raw = str(spec.get("badge", "2x Retina · Auto-Layout"))
+    badge = _esc(badge_raw)
+    badge_w = max(140, int(len(badge_raw) * 7.2 + 44))
     footer = _esc(spec.get("footer", ""))
 
     markers = []
@@ -112,26 +122,50 @@ def build_html(spec: dict) -> tuple[str, int, int]:
         )
 
     arrow_svgs = []
-    for a in spec.get("arrows", []):
+    skip_idx = 0
+    for a in arrows:
         fi, ti = int(a["from"]), int(a["to"])
         if 0 <= fi < n and 0 <= ti < n:
             fx, fy, fw, fh = col_rects[fi]
             tx, ty, tw, th = col_rects[ti]
             ac = a.get("color", cols[fi].get("color", "#38BDF8"))
             mid = color_ids[ac]
-            y_mid = fy + fh / 2
-            x1, x2 = fx + fw + 2, tx - 6
             lbl = _esc(a.get("label", ""))
-            arrow_svgs.append(
-                f'<path d="M {x1} {y_mid:.1f} L {x2} {y_mid:.1f}" stroke="{_esc(ac)}" '
-                f'stroke-width="2.2" fill="none" marker-end="url(#{mid})"/>'
-                + (
-                    f'<text x="{(x1 + x2) / 2:.1f}" y="{y_mid - 10:.1f}" fill="{_esc(ac)}" '
-                    f'font-size="10.5" font-weight="600" text-anchor="middle">{lbl}</text>'
-                    if lbl
-                    else ""
+            if ti == fi + 1:
+                y_mid = fy + fh / 2
+                x1, x2 = fx + fw + 2, tx - 6
+                arrow_svgs.append(
+                    f'<path d="M {x1} {y_mid:.1f} L {x2} {y_mid:.1f}" stroke="{_esc(ac)}" '
+                    f'stroke-width="2.2" fill="none" marker-end="url(#{mid})"/>'
+                    + (
+                        f'<text x="{(x1 + x2) / 2:.1f}" y="{y_mid - 10:.1f}" fill="{_esc(ac)}" '
+                        f'font-size="10.5" font-weight="600" text-anchor="middle">{lbl}</text>'
+                        if lbl
+                        else ""
+                    )
                 )
-            )
+            else:
+                # Route non-adjacent or reverse arrows cleanly above the columns
+                x1 = fx + fw / 2
+                x2 = tx + tw / 2
+                y_arc = top_y - 22 - skip_idx * 34
+                skip_idx += 1
+                mx = (x1 + x2) / 2
+                pill_w = max(84, len(str(a.get("label", ""))) * 6.8 + 22)
+                arrow_svgs.append(
+                    f'<path d="M {x1:.1f} {fy} L {x1:.1f} {y_arc:.1f} L {x2:.1f} {y_arc:.1f} '
+                    f'L {x2:.1f} {ty - 8}" stroke="{_esc(ac)}" stroke-width="1.9" '
+                    f'stroke-dasharray="5 3" fill="none" marker-end="url(#{mid})"/>'
+                    + (
+                        f'<rect x="{mx - pill_w / 2:.1f}" y="{y_arc - 12:.1f}" '
+                        f'width="{pill_w:.1f}" height="22" rx="11" fill="#0F172A" '
+                        f'stroke="{_esc(ac)}" stroke-opacity="0.6"/>'
+                        f'<text x="{mx:.1f}" y="{y_arc + 3:.1f}" fill="{_esc(ac)}" '
+                        f'font-size="10.5" font-weight="600" text-anchor="middle">{lbl}</text>'
+                        if lbl
+                        else ""
+                    )
+                )
 
     ret_svg = ""
     if has_ret:
@@ -173,9 +207,9 @@ def build_html(spec: dict) -> tuple[str, int, int]:
   <rect width="{width}" height="{height}" fill="url(#bgGlow)"/>
   <text x="{pad_x}" y="52" fill="#F8FAFC" font-size="24" font-weight="700" letter-spacing="-0.3">{title}</text>
   <text x="{pad_x}" y="76" fill="#94A3B8" font-size="13.5" font-weight="500">{subtitle}</text>
-  <rect x="{width - pad_x - 176}" y="36" width="176" height="28" rx="14" fill="#1E293B" stroke="#334155"/>
-  <circle cx="{width - pad_x - 158}" cy="50" r="4" fill="#34D399"/>
-  <text x="{width - pad_x - 145}" y="54.5" fill="#E2E8F0" font-size="12" font-weight="600">{badge}</text>
+  <rect x="{width - pad_x - badge_w}" y="36" width="{badge_w}" height="28" rx="14" fill="#1E293B" stroke="#334155"/>
+  <circle cx="{width - pad_x - badge_w + 18}" cy="50" r="4" fill="#34D399"/>
+  <text x="{width - pad_x - badge_w + 31}" y="54.5" fill="#E2E8F0" font-size="12" font-weight="600">{badge}</text>
   {"".join(col_svgs)}
   {"".join(arrow_svgs)}
   {ret_svg}

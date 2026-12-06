@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import html
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -37,6 +38,24 @@ DEFAULT_COLORS = ["#38BDF8", "#A78BFA", "#34D399", "#FB923C"]
 
 def _esc(s: str) -> str:
     return html.escape(str(s), quote=True)
+
+
+def _with_alpha(color: str, alpha: float) -> str:
+    """Convert #RGB, #RRGGBB, or rgb(r,g,b) into rgba(r,g,b,alpha)."""
+    s = str(color).strip()
+    m3 = re.fullmatch(r"#([0-9a-fA-F]{3})", s)
+    if m3:
+        r, g, b = (int(c * 2, 16) for c in m3.group(1))
+        return f"rgba({r},{g},{b},{alpha:.2f})"
+    m6 = re.fullmatch(r"#([0-9a-fA-F]{6})", s)
+    if m6:
+        h = m6.group(1)
+        r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+        return f"rgba({r},{g},{b},{alpha:.2f})"
+    mrgb = re.match(r"rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)", s, re.IGNORECASE)
+    if mrgb:
+        return f"rgba({mrgb.group(1)},{mrgb.group(2)},{mrgb.group(3)},{alpha:.2f})"
+    return s
 
 
 def build_html(spec: dict) -> tuple[str, int, int]:
@@ -53,7 +72,10 @@ def build_html(spec: dict) -> tuple[str, int, int]:
 
     card_blocks = []
     for i, c in enumerate(cards):
-        col = _esc(c.get("color", DEFAULT_COLORS[i % len(DEFAULT_COLORS)]))
+        raw_col = c.get("color", DEFAULT_COLORS[i % len(DEFAULT_COLORS)])
+        col = _esc(raw_col)
+        col_border = _esc(_with_alpha(raw_col, 0.35))
+        col_bg = _esc(_with_alpha(raw_col, 0.12))
         cbadge = _esc(c.get("badge", ""))
         ctitle = _esc(c.get("title", ""))
         rows = "".join(
@@ -62,10 +84,10 @@ def build_html(spec: dict) -> tuple[str, int, int]:
             for item in c.get("items", [])
         )
         card_blocks.append(
-            f'<div class="card" style="border-color:{col}55">'
+            f'<div class="card" style="border-color:{col_border}">'
             f'<div class="accent" style="background:{col}"></div>'
             + (
-                f'<div class="cbadge" style="color:{col};border-color:{col}55;background:{col}18">{cbadge}</div>'
+                f'<div class="cbadge" style="color:{col};border-color:{col_border};background:{col_bg}">{cbadge}</div>'
                 if cbadge
                 else ""
             )

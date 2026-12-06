@@ -13,8 +13,8 @@ You do not call an image API and there is no library of finished objects. Every 
 |---|---|---|
 | Illustration, landscape, atmospheric scene | HTML + `<canvas>` (2D) | `references/drawing-techniques.md`, `references/palettes.md` |
 | App icon, logo, badge | Pure SVG | `references/icons.md`, `references/icon-styles.md`, `references/palettes.md` |
-| Architecture / flow diagram | HTML + inline SVG | `references/diagrams.md` |
-| Infographic, poster, social card | HTML + CSS Grid/Flexbox | `references/infographics.md` |
+| Architecture / flow diagram | JSON -> `scripts/render_diagram.py` (preferred) or HTML + inline SVG | `references/diagrams.md` |
+| Infographic, poster, social card | JSON -> `scripts/render_infographic.py` (preferred) or HTML + CSS Grid/Flexbox | `references/infographics.md` |
 | Data chart | SVG/Canvas or matplotlib | `references/charts.md` |
 | 3D object / product / dramatic lighting | Three.js (your own geometry) | `references/drawing-techniques.md` section 10 |
 
@@ -38,6 +38,7 @@ You do not call an image API and there is no library of finished objects. Every 
    ```bash
    python <skill-dir>/scripts/render.py scene.html --width 800 --height 600 --no-full-page
    python <skill-dir>/scripts/render.py icon.svg --width 512 --height 512
+   python <skill-dir>/scripts/render.py diagram.svg --width 1000 --height 600 --no-icon-lint
    ```
 6. **Check and polish** (section 4) until the quality gate passes, max 3-4 rounds.
 

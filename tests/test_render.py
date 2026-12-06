@@ -199,3 +199,98 @@ def test_hollow_light_icon_on_gradient_is_readable(tmp_path):
     code, out, _ = render(tmp_path, "hollow.svg", svg, 512, 512)
     assert code == 0
     assert "LOW_CONTRAST" not in out
+
+
+def test_no_icon_lint_flag_for_non_icon_svg(tmp_path):
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 400" width="800" height="400">'
+        '<rect width="800" height="400" fill="#0B1120"/>'
+        '<rect x="40" y="40" width="120" height="60" rx="8" fill="#38BDF8"/></svg>'
+    )
+    src = tmp_path / "diag.svg"
+    src.write_text(svg, encoding="utf-8")
+    p = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPTS / "render.py"),
+            str(src),
+            "--width",
+            "800",
+            "--height",
+            "400",
+            "--no-icon-lint",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    out = p.stdout + p.stderr
+    assert p.returncode == 0 and "[LINT]" not in out, out
+
+
+def test_render_diagram_skip_arrow_and_long_badge(tmp_path):
+    import json
+
+    spec = {
+        "title": "Pipeline Flow",
+        "subtitle": "Non-adjacent arrow routing test",
+        "badge": "2x Retina · Auto-Routed Orthogonal Arrows",
+        "columns": [
+            {"step": "01", "tag": "INPUT", "title": "Prompt", "items": ["User Request"]},
+            {"step": "02", "tag": "BUILD", "title": "Code", "items": ["HTML / SVG"]},
+            {"step": "03", "tag": "CHECK", "title": "Critic", "items": ["Vision Score"]},
+        ],
+        "arrows": [
+            {"from": 0, "to": 1, "label": "Gen"},
+            {"from": 1, "to": 2, "label": "PNG"},
+            {"from": 0, "to": 2, "label": "Request Spec", "color": "#FB923C"},
+        ],
+    }
+    spec_path = tmp_path / "diag.json"
+    spec_path.write_text(json.dumps(spec), encoding="utf-8")
+    out_png = tmp_path / "diag.png"
+    p = subprocess.run(
+        [sys.executable, str(SCRIPTS / "render_diagram.py"), str(spec_path), str(out_png)],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    out = p.stdout + p.stderr
+    assert p.returncode == 0 and "[LINT]" not in out, out
+    assert out_png.exists()
+    html_text = out_png.with_suffix(".html").read_text(encoding="utf-8")
+    assert 'stroke-dasharray="5 3"' in html_text
+    assert 'width="176"' not in html_text
+
+
+def test_render_infographic_supports_short_hex_and_rgb_colors(tmp_path):
+    import json
+
+    spec = {
+        "title": "Color Formats",
+        "subtitle": "Short hex and rgb support",
+        "cards": [
+            {"badge": "HEX3", "title": "Short Hex", "color": "#38F", "items": ["Valid alpha"]},
+            {
+                "badge": "RGB",
+                "title": "RGB String",
+                "color": "rgb(52, 211, 153)",
+                "items": ["Valid alpha"],
+            },
+        ],
+    }
+    spec_path = tmp_path / "info.json"
+    spec_path.write_text(json.dumps(spec), encoding="utf-8")
+    out_png = tmp_path / "info.png"
+    p = subprocess.run(
+        [sys.executable, str(SCRIPTS / "render_infographic.py"), str(spec_path), str(out_png)],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    out = p.stdout + p.stderr
+    assert p.returncode == 0 and "[LINT]" not in out, out
+    assert out_png.exists()
+    html_text = out_png.with_suffix(".html").read_text(encoding="utf-8")
+    assert "rgba(51,136,255,0.35)" in html_text
+    assert "rgba(52,211,153,0.12)" in html_text

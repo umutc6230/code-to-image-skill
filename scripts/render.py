@@ -2,7 +2,7 @@
 """Render code-drawn images to PNG.
 
 Usage:
-    python render.py <input.svg|.html|.mmd|.dot> [output.png] [--width 1200] [--height 800] [--no-full-page]
+    python render.py <input.svg|.html|.mmd|.dot> [output.png] [--width 1200] [--height 800] [--no-full-page] [--no-icon-lint]
 
 Backends (install what you need):
     SVG  : pip install cairosvg (or system rsvg-convert, or playwright fallback)
@@ -214,14 +214,15 @@ def scene_foreground_lint(png: Path) -> list[str]:
     return []
 
 
-def render_svg(src: Path, out: Path, width: int, height: int) -> None:
-    # Browser first: it runs the icon lint and keeps the background transparent.
+def render_svg(src: Path, out: Path, width: int, height: int, icon: bool = True) -> None:
+    # Browser first: it runs the icon lint (when icon=True) and keeps the background transparent.
     try:
         import playwright  # noqa: F401
 
-        render_html(src, out, width, height, full_page=False, icon=True)
-        for w in icon_contrast_lint(out):
-            print(f"[LINT] {w}", file=sys.stderr)
+        render_html(src, out, width, height, full_page=False, icon=icon)
+        if icon:
+            for w in icon_contrast_lint(out):
+                print(f"[LINT] {w}", file=sys.stderr)
         return
     except ImportError:
         pass
@@ -312,6 +313,11 @@ def main() -> None:
     ap.add_argument(
         "--no-full-page", action="store_true", help="Clip HTML screenshot to viewport size"
     )
+    ap.add_argument(
+        "--no-icon-lint",
+        action="store_true",
+        help="Disable icon-specific composition/contrast lints for non-icon SVGs",
+    )
     args = ap.parse_args()
 
     src: Path = args.input
@@ -322,7 +328,7 @@ def main() -> None:
     ext = src.suffix.lower()
 
     if ext == ".svg":
-        render_svg(src, out, args.width, args.height)
+        render_svg(src, out, args.width, args.height, icon=not args.no_icon_lint)
     elif ext in (".html", ".htm"):
         render_html(src, out, args.width, args.height, full_page=not args.no_full_page)
     elif ext == ".mmd":
